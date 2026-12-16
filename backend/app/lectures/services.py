@@ -1,0 +1,224 @@
+"""Lectures business logic & validation – Contract 1 & 3 (TV2)."""
+
+from urllib.parse import urlsplit
+
+from sqlalchemy import func
+
+from app.core.database import db
+from app.courses.models import Course
+from app.courses.services import can_access_course_content, can_manage_course
+from app.lectures.models import Lecture
+
+ALLOWED_CONTENT_TYPES = frozenset({"video", "article"})
+
+
+def _validate_http_url(url: str) -> bool:
+    """Chỉ chấp nhận URL http:// hoặc https:// hợp lệ (chống XSS javascript:...)."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    if parts.scheme.lower() not in ("http", "https"):
+        return False
+    if not parts.netloc or any(ch.isspace() for ch in url):
+        return False
+    return True
+
+
+def _parse_positive_int(value, field_name: str):
+    """Kiểm tra số nguyên dương (loại trừ bool, float và chuỗi không hợp lệ)."""
+    if isinstance(value, bool):
+        return None, f"{field_name} phải là số nguyên dương"
+    if isinstance(value, int):
+        parsed = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        parsed = int(value.strip())
+    else:
+        return None, f"{field_name} phải là số nguyên dương"
+
+    if parsed < 1:
+        return None, f"{field_name} phải lớn hơn hoặc bằng 1"
+    return parsed, None
+
+
+def _validate_title(raw_title):
+    if not isinstance(raw_title, str) or not raw_title.strip():
+        return None, "Tiêu đề bài giảng là bắt buộc"
+    title = raw_title.strip()
+    if len(title) > 255:
+        return None, "Tiêu đề bài giảng không được vượt quá 255 ký tự"
+    return title, None
+
+
+def _validate_content_type(content_type):
+    if (
+        not isinstance(content_type, str)
+        or content_type not in ALLOWED_CONTENT_TYPES
+    ):
+        return None, "content_type chỉ chấp nhận 'video' hoặc 'article'"
+    return content_type, None
+
+
+def _validate_body(raw_body):
+    if raw_body is None:
+        return "", None
+    if isinstance(raw_body, str):
+        return raw_body.strip(), None
+    return None, "Nội dung bài giảng phải là chuỗi văn bản"
+
+
+def _validate_content_url(content_type: str, raw_url):
+    if content_type != "video":
+        return "", None
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        return None, "Bài giảng dạng video bắt buộc có content_url"
+    content_url = raw_url.strip()
+    if len(content_url) > 1024 or not _validate_http_url(content_url):
+        return None, "content_url phải là liên kết http:// hoặc https:// hợp lệ"
+    return content_url, None
+
+
+def list_course_lectures(course_id: int, user):
+    """Lấy danh sách bài giảng trong khóa học theo thứ tự tăng dần."""
+    course = db.session.get(Course, course_id)
+    if not course:
+        return None, "NOT_FOUND", "Không tìm thấy khóa học", 404
+
+    if not can_access_course_content(user, course_id):
+        return (
+            None,
+            "FORBIDDEN",
+            "Bạn cần đăng ký khóa học để xem bài giảng",
+            403,
+        )
+
+    lectures = (
+        Lecture.query.filter_by(course_id=course_id)
+        .order_by(Lecture.order_index.asc(), Lecture.id.asc())
+        .all()
+    )
+    return [lec.to_dict(include_content=True) for lec in lectures], None, None, 200
+
+
+def create_lecture(course_id: int, data: dict):
+    """Tạo bài giảng mới trong khóa học (Teacher phụ trách / Admin)."""
+    course = db.session.get(Course, course_id)
+    if not course:
+        return None, "NOT_FOUND", "Không tìm thấy khóa học", 404
+
+    title, err = _validate_title(data.get("title"))
+    if err:
+        return None, "BAD_REQUEST", err, 400
+
+    content_type, err = _validate_content_type(data.get("content_type", "article"))
+    if err:
+        return None, "BAD_REQUEST", err, 400
+
+    body, err = _validate_body(data.get("body", ""))
+    if err:
+        return None, "BAD_REQUEST", err, 400
+
+    content_url, err = _validate_content_url(content_type, data.get("content_url", ""))
+    if err:
+        return None, "BAD_REQUEST", err, 400
+
+    raw_order = data.get("order_index")
+    if raw_order is None or raw_order == "":
+        max_order = (
+            db.session.query(func.max(Lecture.order_index))
+            .filter(Lecture.course_id == course_id)
+            .scalar()
+        )
+        order_index = (max_order or 0) + 1
+    else:
+        order_index, err = _parse_positive_int(raw_order, "order_index")
+        if err:
+            return None, "BAD_REQUEST", err, 400
+
+    lecture = Lecture(
+        course_id=course_id,
+        title=title,
+        content_type=content_type,
+        content_url=content_url,
+        body=body,
+        order_index=order_index,
+    )
+    db.session.add(lecture)
+    db.session.commit()
+    return lecture.to_dict(include_content=True), None, None, 201
+
+
+def update_lecture(lecture_id: int, data: dict, user):
+    """Cập nhật bài giảng (bắt buộc kiểm tra quyền quản lý khóa học chứa bài giảng)."""
+    lecture = db.session.get(Lecture, lecture_id)
+    if not lecture:
+        return None, "NOT_FOUND", "Không tìm thấy bài giảng", 404
+
+    if not can_manage_course(user, lecture.course_id):
+        return (
+            None,
+            "FORBIDDEN",
+            "Không có quyền chỉnh sửa bài giảng thuộc khóa học này",
+            403,
+        )
+
+    title = lecture.title
+    if "title" in data:
+        title, err = _validate_title(data.get("title"))
+        if err:
+            return None, "BAD_REQUEST", err, 400
+
+    content_type = lecture.content_type
+    if "content_type" in data:
+        content_type, err = _validate_content_type(data.get("content_type"))
+        if err:
+            return None, "BAD_REQUEST", err, 400
+
+    body = lecture.body
+    if "body" in data:
+        body, err = _validate_body(data.get("body"))
+        if err:
+            return None, "BAD_REQUEST", err, 400
+
+    raw_url = (
+        data.get("content_url") if "content_url" in data else lecture.content_url
+    )
+    content_url, err = _validate_content_url(content_type, raw_url)
+    if err:
+        return None, "BAD_REQUEST", err, 400
+
+    order_index = lecture.order_index
+    if "order_index" in data and data.get("order_index") is not None:
+        order_index, err = _parse_positive_int(
+            data.get("order_index"), "order_index"
+        )
+        if err:
+            return None, "BAD_REQUEST", err, 400
+
+    lecture.title = title
+    lecture.content_type = content_type
+    lecture.content_url = content_url
+    lecture.body = body
+    lecture.order_index = order_index
+    db.session.commit()
+
+    return lecture.to_dict(include_content=True), None, None, 200
+
+
+def delete_lecture(lecture_id: int, user):
+    """Xóa bài giảng (bắt buộc kiểm tra quyền quản lý khóa học chứa bài giảng)."""
+    lecture = db.session.get(Lecture, lecture_id)
+    if not lecture:
+        return None, "NOT_FOUND", "Không tìm thấy bài giảng", 404
+
+    if not can_manage_course(user, lecture.course_id):
+        return (
+            None,
+            "FORBIDDEN",
+            "Không có quyền xóa bài giảng thuộc khóa học này",
+            403,
+        )
+
+    db.session.delete(lecture)
+    db.session.commit()
+    return {"message": "Đã xóa bài giảng"}, None, None, 200

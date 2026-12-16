@@ -1,0 +1,75 @@
+"""Lectures REST API – Contract 3 (TV2 → TV4, TV5).
+
+Endpoints:
+    GET    /api/courses/<id>/lectures – Danh sách bài giảng của khóa học
+    POST   /api/courses/<id>/lectures – Tạo bài giảng mới (Teacher phụ trách / Admin)
+    PUT    /api/lectures/<id>         – Cập nhật bài giảng
+    DELETE /api/lectures/<id>         – Xóa bài giảng
+"""
+
+from flask import Blueprint, g, jsonify, request
+
+from app.core.security import login_required, require_course_scope, require_role
+from app.courses.services import error_response
+from app.lectures.services import (
+    create_lecture,
+    delete_lecture,
+    list_course_lectures,
+    update_lecture,
+)
+
+lectures_bp = Blueprint("lectures", __name__)
+
+
+@lectures_bp.route("/courses/<int:course_id>/lectures", methods=["GET"])
+@login_required
+def get_lectures(course_id):
+    lectures, err_code, err_msg, status = list_course_lectures(
+        course_id, g.current_user
+    )
+    if err_code:
+        return error_response(err_code, err_msg, status)
+    return jsonify({"lectures": lectures}), 200
+
+
+@lectures_bp.route("/courses/<int:course_id>/lectures", methods=["POST"])
+@login_required
+@require_role("teacher", "admin")
+@require_course_scope(param="course_id")
+def add_lecture(course_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data:
+        return error_response("BAD_REQUEST", "Body JSON là bắt buộc", 400)
+
+    lecture, err_code, err_msg, status = create_lecture(course_id, data)
+    if err_code:
+        return error_response(err_code, err_msg, status)
+    return jsonify({"lecture": lecture}), status
+
+
+@lectures_bp.route("/lectures/<int:lecture_id>", methods=["PUT"])
+@login_required
+@require_role("teacher", "admin")
+def edit_lecture(lecture_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data:
+        return error_response("BAD_REQUEST", "Body JSON là bắt buộc", 400)
+
+    lecture, err_code, err_msg, status = update_lecture(
+        lecture_id, data, g.current_user
+    )
+    if err_code:
+        return error_response(err_code, err_msg, status)
+    return jsonify({"lecture": lecture}), status
+
+
+@lectures_bp.route("/lectures/<int:lecture_id>", methods=["DELETE"])
+@login_required
+@require_role("teacher", "admin")
+def remove_lecture(lecture_id):
+    payload, err_code, err_msg, status = delete_lecture(
+        lecture_id, g.current_user
+    )
+    if err_code:
+        return error_response(err_code, err_msg, status)
+    return jsonify(payload), status
