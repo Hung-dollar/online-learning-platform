@@ -1,0 +1,236 @@
+import {
+  ArrowLeft,
+  BookOpen,
+  CheckCircle2,
+  ClipboardCheck,
+  MessageSquare,
+  Users,
+  Video,
+} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+
+import { Badge } from '../../../shared/ui/Badge';
+import { ErrorAlert } from '../../../shared/ui/ErrorAlert';
+import { Spinner } from '../../../shared/ui/Spinner';
+import { Tabs } from '../../../shared/ui/Tabs';
+import { useToast } from '../../../shared/ui/toastContext';
+import { useAuth } from '../../auth/context/authContext';
+import { DiscussionsTab } from '../../discussions/DiscussionsTab';
+import { LecturesTab } from '../../lectures/components/LecturesTab';
+import { QuizzesTab } from '../../quizzes/components/QuizzesTab';
+import { TeacherStudentsTab } from '../../teacher/TeacherStudentsTab';
+import { VideoCallTab } from '../../video_calls/VideoCallTab';
+import { courseService } from '../services/courseService';
+
+export function CourseDetailPage() {
+  const { courseId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { user } = useAuth();
+  const toast = useToast();
+
+  const [detail, setDetail] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [enrolling, setEnrolling] = useState(false);
+  const [error, setError] = useState(null);
+
+  const initialTab = searchParams.get('tab') || 'lectures';
+  const [activeTab, setActiveTab] = useState(initialTab);
+
+  const loadCourseDetail = useCallback(async () => {
+    setError(null);
+    try {
+      const res = await courseService.getCourseById(courseId);
+      setDetail(res);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [courseId]);
+
+  useEffect(() => {
+    let active = true;
+    courseService
+      .getCourseById(courseId)
+      .then((res) => {
+        if (!active) return;
+        setDetail(res);
+        setError(null);
+      })
+      .catch((err) => {
+        if (active) setError(err);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [courseId]);
+
+  const handleSelectTab = (tabId) => {
+    setActiveTab(tabId);
+    setSearchParams({ tab: tabId }, { replace: true });
+  };
+
+  const handleEnroll = async () => {
+    setEnrolling(true);
+    try {
+      await courseService.enrollCourse(courseId);
+      toast.success('Đăng ký khóa học thành công!');
+      await loadCourseDetail();
+    } catch (err) {
+      toast.error(err.message || 'Không thể đăng ký khóa học');
+    } finally {
+      setEnrolling(false);
+    }
+  };
+
+  if (loading) {
+    return <Spinner size="lg" label="Đang tải chi tiết khóa học..." />;
+  }
+
+  if (error && !detail) {
+    return (
+      <div className="space-y-4">
+        <Link
+          to="/courses"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-blue-700"
+        >
+          <ArrowLeft className="h-4 w-4" /> Quay lại danh sách khóa học
+        </Link>
+        <ErrorAlert error={error} onRetry={loadCourseDetail} />
+      </div>
+    );
+  }
+
+  const course = detail?.course || {};
+  const lectures = detail?.lectures || [];
+  const quizzes = detail?.quizzes || [];
+  const students = detail?.students || [];
+
+  const isCourseTeacher =
+    user?.role === 'teacher' &&
+    (course.teachers || []).some((t) => t.id === user.id);
+  const isEnrolled = Boolean(course.is_enrolled);
+
+  const tabs = [
+    { id: 'lectures', label: 'Bài giảng', count: lectures.length, icon: BookOpen },
+    { id: 'quizzes', label: 'Bài kiểm tra', count: quizzes.length, icon: ClipboardCheck },
+    { id: 'discussions', label: 'Thảo luận', icon: MessageSquare },
+    { id: 'video', label: 'Phòng học Video', icon: Video },
+    ...(isCourseTeacher || user?.role === 'admin'
+      ? [{ id: 'students', label: 'Quản lý học viên', count: students.length, icon: Users }]
+      : []),
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <Link
+          to="/courses"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 transition-colors hover:text-blue-700"
+        >
+          <ArrowLeft className="h-4 w-4" /> Tất cả khóa học
+        </Link>
+      </div>
+
+      <div className="rounded-lg border border-slate-300 bg-white p-6">
+        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-start">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-xs font-medium text-slate-600">
+                COURSE #{course.id}
+              </span>
+              {isEnrolled ? (
+                <Badge variant="emerald">
+                  <CheckCircle2 className="h-3 w-3" /> Đã ghi danh
+                </Badge>
+              ) : null}
+              {isCourseTeacher ? <Badge variant="blue">Giảng viên phụ trách</Badge> : null}
+            </div>
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-950">
+              {course.title}
+            </h1>
+            <p className="max-w-4xl text-sm leading-relaxed text-slate-700">
+              {course.description || 'Chưa có mô tả chi tiết cho khóa học này.'}
+            </p>
+            <p className="text-xs text-slate-700">
+              <span className="font-semibold text-slate-900">Giảng viên: </span>
+              {(course.teachers || []).length > 0
+                ? course.teachers.map((t) => t.full_name).join(', ')
+                : 'Chưa phân công'}
+            </p>
+          </div>
+
+          {user?.role === 'learner' && !isEnrolled ? (
+            <button
+              type="button"
+              disabled={enrolling}
+              onClick={handleEnroll}
+              className="shrink-0 rounded-md bg-blue-700 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
+            >
+              {enrolling ? 'Đang đăng ký...' : 'Đăng ký khóa học'}
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <Tabs
+        tabs={tabs}
+        activeTab={activeTab}
+        onChange={handleSelectTab}
+        ariaLabel="Nội dung khóa học"
+      />
+
+      <div role="tabpanel" aria-labelledby={`tab-${activeTab}`} tabIndex={0}>
+        {activeTab === 'lectures' ? (
+          <LecturesTab
+            courseId={courseId}
+            lectures={lectures}
+            isCourseTeacher={isCourseTeacher}
+            isEnrolled={isEnrolled}
+            userRole={user?.role}
+            onLecturesChanged={loadCourseDetail}
+            onEnrollRequest={handleEnroll}
+          />
+        ) : null}
+
+        {activeTab === 'quizzes' ? (
+          <QuizzesTab
+            courseId={courseId}
+            quizzes={quizzes}
+            isCourseTeacher={isCourseTeacher}
+            isEnrolled={isEnrolled}
+            userRole={user?.role}
+            onQuizzesChanged={loadCourseDetail}
+            onEnrollRequest={handleEnroll}
+          />
+        ) : null}
+
+        {activeTab === 'discussions' ? (
+          <DiscussionsTab
+            courseId={courseId}
+            course={course}
+            isCourseTeacher={isCourseTeacher}
+            isEnrolled={isEnrolled}
+          />
+        ) : null}
+
+        {activeTab === 'video' ? (
+          <VideoCallTab
+            courseId={courseId}
+            course={course}
+            isCourseTeacher={isCourseTeacher}
+            isEnrolled={isEnrolled}
+          />
+        ) : null}
+
+        {activeTab === 'students' && (isCourseTeacher || user?.role === 'admin') ? (
+          <TeacherStudentsTab courseId={courseId} course={course} students={students} />
+        ) : null}
+      </div>
+    </div>
+  );
+}
