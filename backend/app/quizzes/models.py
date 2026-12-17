@@ -5,15 +5,6 @@ from datetime import datetime, timezone
 from app.core.database import db
 
 
-def format_utc(dt: datetime | None) -> str | None:
-    """Chuẩn hóa datetime về chuỗi ISO-8601 UTC."""
-    if dt is None:
-        return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.isoformat()
-
-
 class Quiz(db.Model):
     """Bài kiểm tra trắc nghiệm trong khóa học."""
 

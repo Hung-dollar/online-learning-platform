@@ -20,7 +20,7 @@ def _parse_int(value, field_name: str):
         return value, None
     if isinstance(value, str):
         s = value.strip()
-        if s and (s.isdigit() or (s[0] in "+-" and s[1:].isdigit())):
+        if s and s.isascii() and (s.isdigit() or (s[0] in "+-" and s[1:].isdigit())):
             return int(s), None
     return None, f"{field_name} phải là số nguyên"
 
@@ -157,7 +157,8 @@ def get_quiz_for_user(quiz_id: int, user):
     if not quiz:
         return None, "NOT_FOUND", "Không tìm thấy bài kiểm tra", 404
 
-    if not can_access_course_content(user, quiz.course_id):
+    can_manage = can_manage_course(user, quiz.course_id)
+    if not (can_manage or is_enrolled_learner(user, quiz.course_id)):
         return (
             None,
             "FORBIDDEN",
@@ -165,8 +166,7 @@ def get_quiz_for_user(quiz_id: int, user):
             403,
         )
 
-    include_answers = can_manage_course(user, quiz.course_id)
-    return quiz.to_dict(include_answers=include_answers), None, None, 200
+    return quiz.to_dict(include_answers=can_manage), None, None, 200
 
 
 def submit_quiz_attempt(quiz_id: int, data: dict, user):

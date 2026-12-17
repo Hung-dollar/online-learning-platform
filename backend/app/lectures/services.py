@@ -31,7 +31,7 @@ def _parse_positive_int(value, field_name: str):
         return None, f"{field_name} phải là số nguyên dương"
     if isinstance(value, int):
         parsed = value
-    elif isinstance(value, str) and value.strip().isdigit():
+    elif isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
         parsed = int(value.strip())
     else:
         return None, f"{field_name} phải là số nguyên dương"

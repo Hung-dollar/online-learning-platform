@@ -202,6 +202,13 @@ with app.app_context():
     )
     check_d8_error("Reject empty video URL -> 400 D8", r, 400, "BAD_REQUEST")
 
+    r = t1_client.post(
+        f"/api/courses/{course1_id}/lectures",
+        json={"title": "Unicode Order", "content_type": "article", "order_index": "²"},
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    check_d8_error("Reject Unicode superscript order_index -> 400 D8", r, 400, "BAD_REQUEST")
+
     # Teacher 2 (unassigned) blocked on Course 1 & Lecture IDOR
     r = t2_client.post(
         f"/api/courses/{course1_id}/lectures",
@@ -412,6 +419,19 @@ with app.app_context():
         headers={"X-CSRF-Token": t1_csrf},
     )
     check_d8_error("Reject boolean duration_minutes -> 400", r, 400, "BAD_REQUEST")
+
+    r = t1_client.post(
+        f"/api/courses/{course1_id}/quizzes",
+        json={
+            "title": "Unicode Duration",
+            "duration_minutes": "²",
+            "questions": [
+                {"question_text": "Q1", "options": ["A", "B"], "correct_index": 0}
+            ],
+        },
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    check_d8_error("Reject Unicode superscript duration_minutes -> 400", r, 400, "BAD_REQUEST")
 
     # Teacher 2 cannot create quiz on Course 1
     r = t2_client.post(

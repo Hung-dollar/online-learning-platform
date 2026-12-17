@@ -4,7 +4,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 from flask import jsonify
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.exc import IntegrityError
 
 from app.auth.models import User
@@ -171,36 +171,44 @@ def _build_course_students(course_id: int, total_quizzes: int) -> list[dict]:
     if not enrollment_rows:
         return []
 
-    attempt_rows = (
-        db.session.query(
-            QuizAttempt.user_id,
-            QuizAttempt.quiz_id,
-            QuizAttempt.score,
-            QuizAttempt.max_score,
+    stats_by_user: dict[int, tuple[int, float | None]] = {}
+    if total_quizzes > 0:
+        avg_expr = func.avg(
+            case(
+                (
+                    QuizAttempt.max_score > 0,
+                    (QuizAttempt.score * 100.0) / QuizAttempt.max_score,
+                ),
+                else_=None,
+            )
         )
-        .join(Quiz, Quiz.id == QuizAttempt.quiz_id)
-        .filter(Quiz.course_id == course_id)
-        .all()
-    )
-
-    attempted_quizzes: dict[int, set[int]] = defaultdict(set)
-    score_percentages: dict[int, list[float]] = defaultdict(list)
-    for uid, qid, score, max_score in attempt_rows:
-        attempted_quizzes[uid].add(qid)
-        if max_score and max_score > 0:
-            score_percentages[uid].append((score / max_score) * 100.0)
+        stat_rows = (
+            db.session.query(
+                QuizAttempt.user_id,
+                func.count(func.distinct(QuizAttempt.quiz_id)),
+                avg_expr,
+            )
+            .join(Quiz, Quiz.id == QuizAttempt.quiz_id)
+            .filter(Quiz.course_id == course_id)
+            .group_by(QuizAttempt.user_id)
+            .all()
+        )
+        stats_by_user = {
+            uid: (completed_count, avg_pct)
+            for uid, completed_count, avg_pct in stat_rows
+        }
 
     students = []
     for enrollment, student in enrollment_rows:
-        pcts = score_percentages.get(student.id, [])
-        avg_score = round(sum(pcts) / len(pcts), 1) if pcts else None
+        completed_count, avg_pct = stats_by_user.get(student.id, (0, None))
+        avg_score = round(float(avg_pct), 1) if avg_pct is not None else None
         students.append(
             {
                 "id": student.id,
                 "full_name": student.full_name,
                 "email": student.email,
                 "enrolled_at": format_iso_utc(enrollment.enrolled_at),
-                "completed_quizzes": len(attempted_quizzes.get(student.id, set())),
+                "completed_quizzes": int(completed_count),
                 "total_quizzes": total_quizzes,
                 "avg_score": avg_score,
             }
@@ -214,14 +222,16 @@ def get_course_detail(course_id: int, user):
     if not course:
         return None, "NOT_FOUND", "Không tìm thấy khóa học", 404
 
-    if user.role == "teacher" and not is_course_teacher(user, course_id):
+    teachers = _fetch_course_teachers_map([course_id]).get(course_id, [])
+    is_teacher = user.role == "teacher" and any(
+        t["id"] == user.id for t in teachers
+    )
+    if user.role == "teacher" and not is_teacher:
         return None, "FORBIDDEN", "Không có quyền truy cập khóa học này", 403
 
-    can_manage = can_manage_course(user, course_id)
-    can_view_content = can_access_course_content(user, course_id)
+    can_manage = user.role == "admin" or is_teacher
     enrolled = is_enrolled_learner(user, course_id)
-
-    teachers = _fetch_course_teachers_map([course_id]).get(course_id, [])
+    can_view_content = can_manage or enrolled
 
     lectures = (
         Lecture.query.filter_by(course_id=course_id)
