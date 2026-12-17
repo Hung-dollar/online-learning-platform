@@ -6,7 +6,7 @@ Cấu hình:
   - CORS cho React Frontend
   - CSRF middleware toàn cục (D5)
   - JSON error handlers chuẩn (D8)
-  - Blueprints: auth, admin
+  - Blueprints: auth, admin, courses, lectures, quizzes
 """
 
 import hmac
@@ -53,6 +53,8 @@ def create_app():
         from app.courses.models import Course  # noqa: F401
         from app.courses.models import CourseTeacher  # noqa: F401
         from app.courses.models import Enrollment  # noqa: F401
+        from app.lectures.models import Lecture  # noqa: F401
+        from app.quizzes.models import Quiz, QuizAttempt, QuizQuestion  # noqa: F401
 
     # ---- JSON error handlers chuẩn (D8) -------------------------------------
     from app.core.errors import register_error_handlers
@@ -93,8 +95,14 @@ def create_app():
     # ---- Register Blueprints -------------------------------------------------
     from app.admin.routes import admin_bp
     from app.auth.routes import auth_bp
+    from app.courses.routes import courses_bp
+    from app.lectures.routes import lectures_bp
+    from app.quizzes.routes import quizzes_bp
 
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
     app.register_blueprint(admin_bp, url_prefix="/api/admin")
+    app.register_blueprint(courses_bp, url_prefix="/api/courses")
+    app.register_blueprint(lectures_bp, url_prefix="/api")
+    app.register_blueprint(quizzes_bp, url_prefix="/api")
 
     return app
