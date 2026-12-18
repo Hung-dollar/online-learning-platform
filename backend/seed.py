@@ -23,6 +23,9 @@ DEMO_PASSWORD = "123456"
 def get_or_create_user(email: str, full_name: str, role: str) -> User:
     user = User.query.filter_by(email=email).first()
     if user:
+        if user.full_name != full_name:
+            user.full_name = full_name
+            db.session.flush()
         return user
     user = User(
         email=email,
@@ -180,19 +183,19 @@ def ensure_initial_audit_logs(
 def seed_database() -> None:
     # 1. Users
     admin = get_or_create_user(
-        "admin@hust.edu.vn", "Phạm Mạnh Hùng (Admin)", "admin"
+        "admin@hust.edu.vn", "Admin User", "admin"
     )
     teacher1 = get_or_create_user(
-        "teacher1@hust.edu.vn", "TS. Nguyễn Minh Tuấn", "teacher"
+        "teacher1@hust.edu.vn", "Teacher 01", "teacher"
     )
     teacher2 = get_or_create_user(
-        "teacher2@hust.edu.vn", "ThS. Trần Thị Lan Anh", "teacher"
+        "teacher2@hust.edu.vn", "Teacher 02", "teacher"
     )
     learner1 = get_or_create_user(
-        "learner1@hust.edu.vn", "Đỗ Đức Cường", "learner"
+        "learner1@hust.edu.vn", "Learner 01", "learner"
     )
     learner2 = get_or_create_user(
-        "learner2@hust.edu.vn", "Vũ Tiến Thành", "learner"
+        "learner2@hust.edu.vn", "Learner 02", "learner"
     )
 
     # 2. Courses
