@@ -6,14 +6,15 @@ Cấu hình:
   - CORS cho React Frontend
   - CSRF middleware toàn cục (D5)
   - JSON error handlers chuẩn (D8)
-  - Blueprints: auth, admin
+  - Blueprints: auth, admin, discussions, video calls
 """
 
 import hmac
 import os
 
-from flask import Flask, jsonify, request, session
+from flask import Blueprint, Flask, abort, jsonify, request, session
 from flask_cors import CORS
+from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
 from app.core.database import db, migrate
 
@@ -53,6 +54,8 @@ def create_app():
         from app.courses.models import Course  # noqa: F401
         from app.courses.models import CourseTeacher  # noqa: F401
         from app.courses.models import Enrollment  # noqa: F401
+        from app.discussions.discussion_models import Discussion, DiscussionReply  # noqa: F401
+        from app.video_calls.video_session import VideoSession  # noqa: F401
 
     # ---- JSON error handlers chuẩn (D8) -------------------------------------
     from app.core.errors import register_error_handlers
@@ -93,8 +96,29 @@ def create_app():
     # ---- Register Blueprints -------------------------------------------------
     from app.admin.routes import admin_bp
     from app.auth.routes import auth_bp
+    from app.discussions.reply_routes import replies
+    from app.discussions.topic_routes import topics
+    from app.video_calls.livekit_webhook import create_webhook
+    from app.video_calls.token_routes import video
 
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
     app.register_blueprint(admin_bp, url_prefix="/api/admin")
+
+    tv3 = Blueprint("tv3", __name__, url_prefix="/api")
+
+    @tv3.url_value_preprocessor
+    def require_session(endpoint, values):
+        # Trả 401 trước khi kiểm tra CSRF, cho phép CORS preflight.
+        if request.method != "OPTIONS" and not session.get("user_id"):
+            abort(401)
+
+    for module in (topics, replies, video):
+        tv3.register_blueprint(module)
+    app.register_blueprint(tv3)
+
+    # Webhook xác thực bằng chữ ký LiveKit, độc lập với cookie và CSRF.
+    app.wsgi_app = DispatcherMiddleware(
+        app.wsgi_app, {"/api/livekit/webhook": create_webhook(app)}
+    )
 
     return app
