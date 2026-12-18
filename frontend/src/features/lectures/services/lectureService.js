@@ -1,0 +1,37 @@
+import { mockApi } from '../../../mocks/mockStore';
+import httpClient from '../../../shared/api/httpClient';
+import { USE_MOCK_LEARNING } from '../../../shared/config/env';
+
+export const lectureService = {
+  async getLectures(courseId) {
+    if (USE_MOCK_LEARNING) {
+      return mockApi.getLectures(courseId);
+    }
+    const { data } = await httpClient.get(`/courses/${courseId}/lectures`);
+    return { lectures: data.lectures || data || [] };
+  },
+
+  async createLecture(courseId, payload) {
+    if (USE_MOCK_LEARNING) {
+      return mockApi.createLecture(courseId, payload);
+    }
+    const { data } = await httpClient.post(`/courses/${courseId}/lectures`, payload);
+    return { lecture: data.lecture || data };
+  },
+
+  async updateLecture(lectureId, payload) {
+    if (USE_MOCK_LEARNING) {
+      return mockApi.updateLecture(lectureId, payload);
+    }
+    const { data } = await httpClient.put(`/lectures/${lectureId}`, payload);
+    return { lecture: data.lecture || data };
+  },
+
+  async deleteLecture(lectureId) {
+    if (USE_MOCK_LEARNING) {
+      return mockApi.deleteLecture(lectureId);
+    }
+    const { data } = await httpClient.delete(`/lectures/${lectureId}`);
+    return data;
+  },
+};

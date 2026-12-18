@@ -1,0 +1,83 @@
+import { ExternalLink, FileText, PlayCircle } from 'lucide-react';
+
+import { Badge } from '../../../shared/ui/Badge';
+import { getYouTubeEmbedUrl, isDirectVideoUrl } from '../../../shared/utils/formatters';
+
+export function LectureViewer({ lecture }) {
+  if (!lecture) {
+    return (
+      <div className="flex min-h-[320px] flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-slate-600">
+        <FileText className="mb-2 h-8 w-8 text-slate-500" />
+        <p className="text-sm font-medium">Chọn một bài giảng từ danh sách bên trái để bắt đầu học</p>
+      </div>
+    );
+  }
+
+  const isVideo = lecture.content_type === 'video';
+  const youtubeEmbed = isVideo ? getYouTubeEmbedUrl(lecture.content_url) : null;
+  const directVideo = isVideo ? isDirectVideoUrl(lecture.content_url) : false;
+
+  return (
+    <article className="rounded-lg border border-slate-300 bg-white p-6">
+      <div className="mb-5 border-b border-slate-200 pb-4">
+        <div className="mb-2 flex items-center gap-2">
+          <Badge variant={isVideo ? 'blue' : 'emerald'}>
+            {isVideo ? (
+              <>
+                <PlayCircle className="h-3.5 w-3.5" /> Video bài giảng
+              </>
+            ) : (
+              <>
+                <FileText className="h-3.5 w-3.5" /> Bài viết
+              </>
+            )}
+          </Badge>
+          <span className="text-xs font-medium text-slate-600">
+            Thứ tự #{lecture.order_index}
+          </span>
+        </div>
+        <h2 className="text-xl font-semibold text-slate-950">{lecture.title}</h2>
+      </div>
+
+      {isVideo && lecture.content_url ? (
+        <div className="mb-6">
+          {youtubeEmbed ? (
+            <div className="aspect-video w-full overflow-hidden rounded-md border border-slate-300 bg-slate-950">
+              <iframe
+                src={youtubeEmbed}
+                title={lecture.title}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                className="h-full w-full border-0"
+              />
+            </div>
+          ) : directVideo ? (
+            <video
+              controls
+              src={lecture.content_url}
+              className="aspect-video w-full rounded-md bg-black"
+            />
+          ) : (
+            <a
+              href={lecture.content_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-between rounded-md border border-blue-300 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-800 transition-colors hover:bg-blue-100"
+            >
+              <span className="truncate">Mở liên kết video bài giảng: {lecture.content_url}</span>
+              <ExternalLink className="ml-2 h-4 w-4 shrink-0" />
+            </a>
+          )}
+        </div>
+      ) : null}
+
+      {lecture.body ? (
+        <div className="max-w-none text-sm leading-7 whitespace-pre-line text-slate-800">
+          {lecture.body}
+        </div>
+      ) : (
+        <p className="text-sm italic text-slate-600">Bài giảng này chưa có nội dung văn bản kèm theo.</p>
+      )}
+    </article>
+  );
+}
