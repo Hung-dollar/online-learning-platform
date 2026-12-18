@@ -34,6 +34,18 @@ class Course(db.Model):
         cascade="all, delete-orphan",
         lazy="dynamic",
     )
+    lectures = db.relationship(
+        "Lecture",
+        backref="course",
+        cascade="all, delete-orphan",
+        lazy="dynamic",
+    )
+    quizzes = db.relationship(
+        "Quiz",
+        backref="course",
+        cascade="all, delete-orphan",
+        lazy="dynamic",
+    )
 
     def to_dict(self):
         return {
@@ -79,3 +91,5 @@ class Enrollment(db.Model):
     enrolled_at = db.Column(
         db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
     )
+
+    student = db.relationship("User", foreign_keys=[user_id])

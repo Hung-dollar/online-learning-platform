@@ -119,9 +119,24 @@ Hệ thống áp dụng kiến trúc **3 tầng (Three-tier Architecture)** kế
    docker compose exec backend flask db upgrade
    ```
 
-5. **Truy cập ứng dụng:**
+5. **Nạp tài khoản & dữ liệu demo để test ngay:**
+   ```bash
+   docker compose exec backend python seed.py
+   ```
+
+6. **Truy cập ứng dụng:**
    - **Frontend (Client):** `http://localhost:5173`
-   - **Backend API:** `http://localhost:8000/api`
+   - **Backend API:** `http://localhost:5000/api`
+
+   **Tài khoản đăng nhập sẵn (mật khẩu chung `123456`):**
+
+   | Email | Tên hiển thị | Vai trò | Phạm vi dữ liệu mẫu |
+   | :--- | :--- | :---: | :--- |
+   | `admin@hust.edu.vn` | `Admin User` | `admin` | Quản trị hệ thống (`/admin`) |
+   | `teacher1@hust.edu.vn` | `Teacher 01` | `teacher` | Phụ trách Khóa #1 (`IT4409`) & Khóa #3 (`IT4501`) |
+   | `teacher2@hust.edu.vn` | `Teacher 02` | `teacher` | Phụ trách Khóa #2 (`IT3090`) & Khóa #3 (`IT4501`) |
+   | `learner1@hust.edu.vn` | `Learner 01` | `learner` | Đã ghi danh Khóa #1 & #3 *(chưa ghi danh Khóa #2)* |
+   | `learner2@hust.edu.vn` | `Learner 02` | `learner` | Đã ghi danh Khóa #1 |
 
 ---
 
