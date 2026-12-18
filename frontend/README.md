@@ -26,55 +26,36 @@ src/
     └── utils/           # formatters.js (ngày giờ VN, role badge, YouTube embed)
 ```
 
-## 2. Chạy ứng dụng & 3 chế độ kết nối API
+## 2. Chạy ứng dụng (Full Real API)
 
-Sao chép `.env.example` thành `.env.local` (file `.env.local` được gitignore qua `*.local`):
+Khi chạy toàn bộ dự án bằng Docker Compose ở thư mục gốc (`docker compose up --build -d`), Frontend mặc định kết nối thẳng tới Backend API tại `http://localhost:5000/api` (`VITE_USE_MOCK=false`).
+
+Nếu chạy Frontend độc lập ngoài Docker, sao chép `.env.example` thành `.env.local` (file `.env.local` được gitignore qua `*.local`) với cấu hình Real API:
+
+```env
+VITE_API_BASE_URL=http://localhost:5000/api
+VITE_USE_MOCK=false
+```
 
 ```bash
 npm install
 npm run dev
 ```
 
-### Chế độ 1: Full Mock (Mặc định dev độc lập — không cần Docker/Backend)
-```env
-VITE_API_BASE_URL=http://localhost:5000/api
-VITE_USE_MOCK=true
-```
-Tài khoản demo sẵn có (mật khẩu chung `123456`):
-- **Admin:** `admin@hust.edu.vn`
-- **Teacher 1:** `teacher1@hust.edu.vn` (phụ trách khóa #1 IT4409 & #3 IT4501)
-- **Teacher 2:** `teacher2@hust.edu.vn` (phụ trách khóa #2 IT3090 & #3 IT4501)
-- **Learner 1:** `learner1@hust.edu.vn` (đã ghi danh khóa #1 & #3)
-- **Learner 2:** `learner2@hust.edu.vn` (đã ghi danh khóa #1)
-
-### Chế độ 2: Hybrid (Test Auth/Admin thật của TV1 + Mock Courses/Lectures/Quizzes của TV2)
-```env
-VITE_API_BASE_URL=http://localhost:5000/api
-VITE_MOCK_AUTH=false
-VITE_MOCK_LEARNING=true
-```
-
-### Chế độ 3: Full Real API (T4.6 — Chạy cùng Docker Compose)
-```env
-VITE_API_BASE_URL=http://localhost:5000/api
-VITE_USE_MOCK=false
-```
-Khi chạy với Docker Compose ở thư mục gốc (`docker compose up --build -d`), chạy thêm 2 lệnh sau để khởi tạo DB và nạp 5 tài khoản demo (mật khẩu chung `123456`) dùng chung cho chế độ Real API:
+Khởi tạo Database và nạp 5 tài khoản demo (mật khẩu chung `123456`) ở thư mục gốc:
 ```bash
 docker compose exec backend flask db upgrade
 docker compose exec backend python seed.py
 ```
 
-## 3. Lưu ý tích hợp cho nhóm (TV1 & TV5)
+Tài khoản demo đăng nhập trực tiếp với Real API (mật khẩu chung `123456`):
+- **Admin:** `admin@hust.edu.vn` (`Admin User`)
+- **Teacher 1:** `teacher1@hust.edu.vn` (`Teacher 01` — phụ trách khóa #1 IT4409 & #3 IT4501)
+- **Teacher 2:** `teacher2@hust.edu.vn` (`Teacher 02` — phụ trách khóa #2 IT3090 & #3 IT4501)
+- **Learner 1:** `learner1@hust.edu.vn` (`Learner 01` — đã ghi danh khóa #1 & #3)
+- **Learner 2:** `learner2@hust.edu.vn` (`Learner 02` — đã ghi danh khóa #1)
 
-- **Gửi TV1 (Backend Admin):** Hiện `backend/app/admin/routes.py` mới có `POST /api/admin/courses`, `PATCH /api/admin/users/<id>/role` và `GET /api/admin/logs`, chưa có `GET /api/admin/users`. Khi chạy chế độ Real API gặp 404 tại `GET /api/admin/users`, giao diện Admin sẽ tự chuyển sang chế độ nhập `User ID` / `teacher_ids` thủ công. Nhờ TV1 bổ sung `GET /api/admin/users` (trả về `{"users": [...]}`) để bảng tài khoản & danh sách chọn giảng viên hoạt động tự động.
-- **Gửi TV5 (Frontend Discussions & Video Call):** Trong `CourseDetailPage.jsx`, 3 tab của TV5 đã được tách riêng thành 3 file độc lập:
-  - `src/features/discussions/DiscussionsTab.jsx`
-  - `src/features/video_calls/VideoCallTab.jsx`
-  - `src/features/teacher/TeacherStudentsTab.jsx`
-  TV5 chỉ cần chỉnh sửa trực tiếp 3 file này (và tạo service theo Contract 4 dùng lại `httpClient` từ `src/shared/api/httpClient.js`) để không bị xung đột Git với TV4.
-
-## 4. Kiểm tra chất lượng
+## 3. Kiểm tra chất lượng
 
 ```bash
 npm run lint
