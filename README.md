@@ -72,6 +72,8 @@ Hệ thống áp dụng kiến trúc **3 tầng (Three-tier Architecture)** kế
 │   │   ├── models/             # Định nghĩa SQLAlchemy models (11 bảng)
 │   │   └── errors.py           # Xử lý lỗi & chuẩn hóa phản hồi JSON toàn cục
 │   ├── migrations/             # Các phiên bản migration của Flask-Migrate (Alembic)
+│   ├── tests/                  # Kiểm thử tự động backend (TV1, TV2)
+│   ├── seed.py                 # Script tạo dữ liệu & tài khoản demo (idempotent)
 │   ├── Dockerfile
 │   └── requirements.txt
 ├── frontend/                   # Mã nguồn giao diện (React)
@@ -119,9 +121,33 @@ Hệ thống áp dụng kiến trúc **3 tầng (Three-tier Architecture)** kế
    docker compose exec backend flask db upgrade
    ```
 
-5. **Truy cập ứng dụng:**
+5. **Nạp dữ liệu & tài khoản demo (tùy chọn, khuyến nghị để test ngay):**
+   ```bash
+   docker compose exec backend python seed.py
+   ```
+   *Script `seed.py` chạy idempotent (có thể chạy lại nhiều lần không trùng dữ liệu), tạo sẵn 5 tài khoản demo, 3 khóa học mẫu, bài giảng, bài kiểm tra và nhật ký quản trị.*
+
+6. **Truy cập ứng dụng:**
    - **Frontend (Client):** `http://localhost:5173`
-   - **Backend API:** `http://localhost:8000/api`
+   - **Backend API:** `http://localhost:5000/api`
+
+### Tài khoản demo & Kiểm thử nhanh
+
+Sau khi chạy `python seed.py`, toàn đội có thể đăng nhập trực tiếp tại `http://localhost:5173/login` với mật khẩu chung **`123456`**:
+
+| Email | Tên hiển thị | Vai trò | Phạm vi dữ liệu mẫu |
+| :--- | :--- | :---: | :--- |
+| `admin@hust.edu.vn` | `Admin User` | `admin` | Quản trị khóa học, phân quyền, xem audit logs (`/admin`) |
+| `teacher1@hust.edu.vn` | `Teacher 01` | `teacher` | Phụ trách Khóa #1 (`IT4409`) & Khóa #3 (`IT4501`) |
+| `teacher2@hust.edu.vn` | `Teacher 02` | `teacher` | Phụ trách Khóa #2 (`IT3090`) & Khóa #3 (`IT4501`) |
+| `learner1@hust.edu.vn` | `Learner 01` | `learner` | Đã ghi danh Khóa #1 & #3 *(chưa ghi danh Khóa #2 để test Enroll)* |
+| `learner2@hust.edu.vn` | `Learner 02` | `learner` | Đã ghi danh Khóa #1 *(chưa ghi danh Khóa #2 & #3)* |
+
+Chạy bộ kiểm thử tự động Backend ngay trong container Docker:
+```bash
+docker compose exec backend python tests/test_tv1_smoke.py
+docker compose exec backend python tests/test_tv2_learning.py
+```
 
 ---
 
@@ -140,6 +166,7 @@ DATABASE_URL=postgresql://elearning_user:elearning_pass@db:5432/elearning_db
 SECRET_KEY=your_super_secret_flask_key_here
 SESSION_COOKIE_SECURE=False
 SESSION_COOKIE_SAMESITE=Lax
+FRONTEND_ORIGIN=http://localhost:5173
 
 # LiveKit Video Call
 LIVEKIT_URL=wss://your-project.livekit.cloud
@@ -147,7 +174,7 @@ LIVEKIT_API_KEY=your_livekit_api_key
 LIVEKIT_API_SECRET=your_livekit_api_secret
 
 # Frontend
-VITE_API_BASE_URL=http://localhost:8000/api
+VITE_API_BASE_URL=http://localhost:5000/api
 ```
 
 ---

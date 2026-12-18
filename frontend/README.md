@@ -44,7 +44,8 @@ Tài khoản demo sẵn có (mật khẩu chung `123456`):
 - **Admin:** `admin@hust.edu.vn`
 - **Teacher 1:** `teacher1@hust.edu.vn` (phụ trách khóa #1 IT4409 & #3 IT4501)
 - **Teacher 2:** `teacher2@hust.edu.vn` (phụ trách khóa #2 IT3090 & #3 IT4501)
-- **Learner 1:** `learner1@hust.edu.vn`
+- **Learner 1:** `learner1@hust.edu.vn` (đã ghi danh khóa #1 & #3)
+- **Learner 2:** `learner2@hust.edu.vn` (đã ghi danh khóa #1)
 
 ### Chế độ 2: Hybrid (Test Auth/Admin thật của TV1 + Mock Courses/Lectures/Quizzes của TV2)
 ```env
@@ -57,6 +58,11 @@ VITE_MOCK_LEARNING=true
 ```env
 VITE_API_BASE_URL=http://localhost:5000/api
 VITE_USE_MOCK=false
+```
+Khi chạy với Docker Compose ở thư mục gốc (`docker compose up --build -d`), chạy thêm 2 lệnh sau để khởi tạo DB và nạp 5 tài khoản demo (mật khẩu chung `123456`) dùng chung cho chế độ Real API:
+```bash
+docker compose exec backend flask db upgrade
+docker compose exec backend python seed.py
 ```
 
 ## 3. Lưu ý tích hợp cho nhóm (TV1 & TV5)
