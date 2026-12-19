@@ -7,7 +7,7 @@ import {
   Users,
   Video,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 
 import { Badge } from '../../../shared/ui/Badge';
@@ -20,8 +20,16 @@ import { DiscussionsTab } from '../../discussions/DiscussionsTab';
 import { LecturesTab } from '../../lectures/components/LecturesTab';
 import { QuizzesTab } from '../../quizzes/components/QuizzesTab';
 import { TeacherStudentsTab } from '../../teacher/TeacherStudentsTab';
-import { VideoCallTab } from '../../video_calls/VideoCallTab';
 import { courseService } from '../services/courseService';
+
+// LiveKit SDK khá nặng: chỉ tải khi người dùng mở tab Phòng học Video.
+const VideoCallTab = lazy(() =>
+  import('../../video_calls/VideoCallTab').then((m) => ({ default: m.VideoCallTab })),
+);
+
+const TAB_IDS = ['lectures', 'quizzes', 'discussions', 'video', 'students'];
+// Luồng học tập chuẩn trên trang chi tiết: Bài giảng -> Bài kiểm tra -> Thảo luận -> Phòng học video
+const LEARNING_FLOW = ['lectures', 'quizzes', 'discussions', 'video'];
 
 export function CourseDetailPage() {
   const { courseId } = useParams();
@@ -34,8 +42,9 @@ export function CourseDetailPage() {
   const [enrolling, setEnrolling] = useState(false);
   const [error, setError] = useState(null);
 
-  const initialTab = searchParams.get('tab') || 'lectures';
-  const [activeTab, setActiveTab] = useState(initialTab);
+  // Đồng bộ tab với URL (?tab=...) để nút Back/Forward và link chia sẻ hoạt động đúng.
+  const tabParam = searchParams.get('tab');
+  const activeTab = TAB_IDS.includes(tabParam) ? tabParam : 'lectures';
 
   const loadCourseDetail = useCallback(async () => {
     setError(null);
@@ -70,8 +79,8 @@ export function CourseDetailPage() {
   }, [courseId]);
 
   const handleSelectTab = (tabId) => {
-    setActiveTab(tabId);
-    setSearchParams({ tab: tabId }, { replace: true });
+    setSearchParams({ tab: tabId });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleEnroll = async () => {
@@ -219,12 +228,14 @@ export function CourseDetailPage() {
         ) : null}
 
         {activeTab === 'video' ? (
-          <VideoCallTab
-            courseId={courseId}
-            course={course}
-            isCourseTeacher={isCourseTeacher}
-            isEnrolled={isEnrolled}
-          />
+          <Suspense fallback={<Spinner label="Đang tải phòng học video..." />}>
+            <VideoCallTab
+              courseId={courseId}
+              course={course}
+              isCourseTeacher={isCourseTeacher}
+              isEnrolled={isEnrolled}
+            />
+          </Suspense>
         ) : null}
 
         {activeTab === 'students' && (isCourseTeacher || user?.role === 'admin') ? (
@@ -238,6 +249,43 @@ export function CourseDetailPage() {
           />
         ) : null}
       </div>
+
+      {LEARNING_FLOW.includes(activeTab) ? (
+        <nav
+          aria-label="Điều hướng luồng học tập"
+          className="flex items-center justify-between gap-3 border-t border-slate-200 pt-4 text-sm"
+        >
+          {(() => {
+            const idx = LEARNING_FLOW.indexOf(activeTab);
+            const prev = tabs.find((t) => t.id === LEARNING_FLOW[idx - 1]);
+            const next = tabs.find((t) => t.id === LEARNING_FLOW[idx + 1]);
+            return (
+              <>
+                {prev ? (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTab(prev.id)}
+                    className="font-medium text-slate-700 hover:text-blue-700"
+                  >
+                    ← {prev.label}
+                  </button>
+                ) : (
+                  <span />
+                )}
+                {next ? (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTab(next.id)}
+                    className="font-medium text-blue-700 hover:text-blue-800"
+                  >
+                    {next.label} →
+                  </button>
+                ) : null}
+              </>
+            );
+          })()}
+        </nav>
+      ) : null}
     </div>
   );
 }

@@ -108,8 +108,15 @@ function DiscussionThread({ discussionId, onBack }) {
   }, [discussionId, user]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    let active = true;
+    discussionService
+      .getDiscussion(discussionId, user)
+      .then((res) => active && setData(res))
+      .catch((err) => active && setError(err));
+    return () => {
+      active = false;
+    };
+  }, [discussionId, user]);
 
   const handleReply = async (e) => {
     e.preventDefault();
@@ -219,9 +226,17 @@ export function DiscussionsTab({ courseId, isCourseTeacher, isEnrolled }) {
   }, [courseId, user]);
 
   useEffect(() => {
-    if (canParticipate) load();
-    else setLoading(false);
-  }, [canParticipate, load]);
+    if (!canParticipate) return undefined;
+    let active = true;
+    discussionService
+      .listDiscussions(courseId, user)
+      .then((res) => active && setDiscussions(res.discussions))
+      .catch((err) => active && setError(err))
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
+  }, [canParticipate, courseId, user]);
 
   const handleCreate = async (payload) => {
     try {
