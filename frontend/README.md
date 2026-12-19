@@ -68,7 +68,20 @@ VITE_USE_MOCK=false
   - `src/features/teacher/TeacherStudentsTab.jsx`
   TV5 chỉ cần chỉnh sửa trực tiếp 3 file này (và tạo service theo Contract 4 dùng lại `httpClient` từ `src/shared/api/httpClient.js`) để không bị xung đột Git với TV4.
 
-## 4. Kiểm tra chất lượng
+## 4. Discussions & Phòng học Video (TV5 — Contract 4)
+
+- Service: `src/features/discussions/services/discussionService.js`, `src/features/video_calls/services/videoCallService.js`.
+- Cờ `VITE_MOCK_INTERACTIVE` (mặc định theo `VITE_USE_MOCK`): `true` dùng `src/mocks/interactiveMock.js`, `false` gọi API thật của TV3.
+- LiveKit API key/secret chỉ nằm ở backend; frontend chỉ nhận JWT từ `POST /api/courses/<id>/video-calls/token`.
+
+### Kiểm thử E2E 2 trình duyệt (T5.5)
+1. Backend có `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` hợp lệ; frontend `VITE_USE_MOCK=false`.
+2. Trình duyệt A (Chrome) đăng nhập Teacher phụ trách khóa học → tab **Phòng học Video** → **Mở lớp học**.
+3. Trình duyệt B (Firefox/ẩn danh) đăng nhập Learner đã ghi danh → **Vào lớp học** (nếu Teacher chưa mở phòng, backend trả 403 "Giáo viên chưa mở phòng học.").
+4. Kiểm tra: thấy camera/âm thanh của nhau, danh sách người tham gia có nhãn GV, bật/tắt Mic/Camera, Teacher chia sẻ màn hình, Rời phòng / Vào lại.
+5. Tab **Thảo luận**: Learner đặt câu hỏi, Teacher trả lời → nhãn Giáo viên / Học viên hiển thị đúng.
+
+## 5. Kiểm tra chất lượng
 
 ```bash
 npm run lint

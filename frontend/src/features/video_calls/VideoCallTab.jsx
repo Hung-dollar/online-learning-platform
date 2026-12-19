@@ -17,15 +17,13 @@ import { ClassroomControls, ConnectionBanner } from './components/ClassroomContr
 import { useAuth } from '../auth/context/authContext';
 import { videoCallService } from './services/videoCallService';
 
-function parseMetadataRole(participant) {
-  try {
-    return JSON.parse(participant.metadata || '{}').role;
-  } catch {
-    return undefined;
-  }
+// Token LiveKit của TV3 dùng identity = "user_<id>" nên so khớp với danh sách giáo viên khóa học.
+function isTeacherIdentity(identity, teacherIds) {
+  const id = Number(String(identity).replace(/^user_/, ''));
+  return teacherIds.includes(id);
 }
 
-function ParticipantList() {
+function ParticipantList({ teacherIds = [] }) {
   const participants = useParticipants();
   return (
     <aside className="w-full rounded-lg border border-slate-300 bg-white p-4 lg:w-64">
@@ -34,14 +32,14 @@ function ParticipantList() {
       </h4>
       <ul className="space-y-2 text-sm">
         {participants.map((p) => {
-          const role = parseMetadataRole(p);
+          const isTeacher = isTeacherIdentity(p.identity, teacherIds);
           return (
             <li key={p.identity} className="flex items-center justify-between gap-2">
               <span className="truncate text-slate-800">
                 {p.name || p.identity}
                 {p.isLocal ? ' (Bạn)' : ''}
               </span>
-              {role === 'teacher' ? (
+              {isTeacher ? (
                 <span className="rounded bg-blue-50 px-1.5 py-0.5 text-xs text-blue-800">GV</span>
               ) : null}
             </li>
@@ -69,12 +67,12 @@ function VideoGrid() {
   );
 }
 
-export function ClassroomStage({ children }) {
+export function ClassroomStage({ children, teacherIds }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-col gap-3 lg:flex-row">
         <VideoGrid />
-        <ParticipantList />
+        <ParticipantList teacherIds={teacherIds} />
       </div>
       {children}
       <RoomAudioRenderer />
@@ -82,7 +80,7 @@ export function ClassroomStage({ children }) {
   );
 }
 
-export function VideoCallTab({ courseId, isCourseTeacher, isEnrolled }) {
+export function VideoCallTab({ courseId, course, isCourseTeacher, isEnrolled }) {
   const { user } = useAuth();
   const [session, setSession] = useState(null);
   const [joining, setJoining] = useState(false);
@@ -90,6 +88,7 @@ export function VideoCallTab({ courseId, isCourseTeacher, isEnrolled }) {
   const [leftRoom, setLeftRoom] = useState(false);
 
   const canJoin = isCourseTeacher || isEnrolled;
+  const teacherIds = (course?.teachers || []).map((t) => t.id);
 
   const handleJoin = async () => {
     setJoining(true);
@@ -99,9 +98,16 @@ export function VideoCallTab({ courseId, isCourseTeacher, isEnrolled }) {
       setSession(await videoCallService.requestToken(courseId, user));
     } catch (err) {
       if (err.status === 403) {
+        // Backend trả 403 khi chưa ghi danh hoặc giáo viên chưa mở phòng.
+        const generic = !err.message || /^Lỗi máy chủ|forbidden/i.test(err.message);
         setError({
           code: 'FORBIDDEN',
-          message: 'Bạn không có quyền vào phòng học của khóa học này.',
+          message: generic ? 'Bạn không có quyền vào phòng học của khóa học này.' : err.message,
+        });
+      } else if (err.status === 503) {
+        setError({
+          code: 'LIVEKIT_UNAVAILABLE',
+          message: err.message || 'Máy chủ LiveKit chưa sẵn sàng. Vui lòng thử lại sau.',
         });
       } else if (err.status === 409 || err.code === 'ROOM_NOT_STARTED') {
         setError({ code: err.code, message: err.message || 'Giáo viên chưa mở lớp học.' });
@@ -148,8 +154,8 @@ export function VideoCallTab({ courseId, isCourseTeacher, isEnrolled }) {
           <ConnectionBanner />
         </div>
         {error ? <ErrorAlert error={error} className="mb-3" /> : null}
-        <ClassroomStage>
-          <ClassroomControls />
+        <ClassroomStage teacherIds={teacherIds}>
+          <ClassroomControls canShareScreen={isCourseTeacher} />
         </ClassroomStage>
       </LiveKitRoom>
     );

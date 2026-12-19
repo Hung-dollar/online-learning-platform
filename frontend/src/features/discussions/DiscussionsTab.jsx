@@ -203,7 +203,8 @@ export function DiscussionsTab({ courseId, isCourseTeacher, isEnrolled }) {
   const [showForm, setShowForm] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
 
-  const canParticipate = isCourseTeacher || isEnrolled || user?.role === 'admin';
+  // Khớp với backend TV3 (course_member): chỉ Teacher phụ trách hoặc Learner đã ghi danh.
+  const canParticipate = isCourseTeacher || isEnrolled;
 
   const load = useCallback(async () => {
     setError(null);

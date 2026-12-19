@@ -5,7 +5,8 @@ import { LogOut, Wifi, WifiOff } from 'lucide-react';
 const BUTTON =
   'inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 data-[lk-enabled=false]:bg-rose-50 data-[lk-enabled=false]:text-rose-700';
 
-export function ClassroomControls() {
+// Backend chỉ cấp quyền screen_share cho Teacher nên ẩn nút với Learner.
+export function ClassroomControls({ canShareScreen = false }) {
   return (
     <div className="flex flex-wrap items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white p-3">
       <TrackToggle source={Track.Source.Microphone} className={BUTTON}>
@@ -14,9 +15,15 @@ export function ClassroomControls() {
       <TrackToggle source={Track.Source.Camera} className={BUTTON}>
         Camera
       </TrackToggle>
-      <TrackToggle source={Track.Source.ScreenShare} captureOptions={{ audio: true }} className={BUTTON}>
-        Chia sẻ màn hình
-      </TrackToggle>
+      {canShareScreen ? (
+        <TrackToggle
+          source={Track.Source.ScreenShare}
+          captureOptions={{ audio: true }}
+          className={BUTTON}
+        >
+          Chia sẻ màn hình
+        </TrackToggle>
+      ) : null}
       <DisconnectButton className="inline-flex items-center gap-2 rounded-md bg-rose-600 px-3 py-2 text-sm font-medium text-white hover:bg-rose-700">
         <LogOut className="h-4 w-4" /> Rời phòng
       </DisconnectButton>
