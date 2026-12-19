@@ -21,7 +21,13 @@ export const USE_MOCK_LEARNING = parseBool(
   USE_MOCK_GLOBAL,
 );
 
-export const IS_ANY_MOCK = USE_MOCK_AUTH || USE_MOCK_LEARNING;
+// TV5: Discussions & Video Calls (Contract 4) có thể mock riêng trong lúc chờ backend TV3.
+export const USE_MOCK_INTERACTIVE = parseBool(
+  import.meta.env.VITE_MOCK_INTERACTIVE,
+  USE_MOCK_GLOBAL,
+);
+
+export const IS_ANY_MOCK = USE_MOCK_AUTH || USE_MOCK_LEARNING || USE_MOCK_INTERACTIVE;
 
 export function getApiModeInfo() {
   if (USE_MOCK_AUTH && USE_MOCK_LEARNING) {
