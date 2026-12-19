@@ -13,6 +13,7 @@ import { Users, Video } from 'lucide-react';
 import { useState } from 'react';
 
 import { ErrorAlert } from '../../shared/ui/ErrorAlert';
+import { ClassroomControls, ConnectionBanner } from './components/ClassroomControls';
 import { useAuth } from '../auth/context/authContext';
 import { videoCallService } from './services/videoCallService';
 
@@ -86,16 +87,27 @@ export function VideoCallTab({ courseId, isCourseTeacher, isEnrolled }) {
   const [session, setSession] = useState(null);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState(null);
+  const [leftRoom, setLeftRoom] = useState(false);
 
   const canJoin = isCourseTeacher || isEnrolled;
 
   const handleJoin = async () => {
     setJoining(true);
     setError(null);
+    setLeftRoom(false);
     try {
       setSession(await videoCallService.requestToken(courseId, user));
     } catch (err) {
-      setError(err);
+      if (err.status === 403) {
+        setError({
+          code: 'FORBIDDEN',
+          message: 'Bạn không có quyền vào phòng học của khóa học này.',
+        });
+      } else if (err.status === 409 || err.code === 'ROOM_NOT_STARTED') {
+        setError({ code: err.code, message: err.message || 'Giáo viên chưa mở lớp học.' });
+      } else {
+        setError(err);
+      }
     } finally {
       setJoining(false);
     }
@@ -109,14 +121,36 @@ export function VideoCallTab({ courseId, isCourseTeacher, isEnrolled }) {
         connect
         video
         audio
-        onDisconnected={() => setSession(null)}
+        onDisconnected={() => {
+          setSession(null);
+          setLeftRoom(true);
+        }}
+        onError={(err) => {
+          setSession(null);
+          setError({
+            code: 'LIVEKIT_ERROR',
+            message: `Không thể kết nối phòng học: ${err?.message || 'lỗi không xác định'}`,
+          });
+        }}
+        onMediaDeviceFailure={() =>
+          setError({
+            code: 'MEDIA_DEVICE',
+            message: 'Không truy cập được micro/camera. Kiểm tra quyền thiết bị của trình duyệt.',
+          })
+        }
         data-lk-theme="default"
         className="rounded-lg"
       >
-        <div className="mb-3 text-sm text-slate-700">
-          Phòng: <code>{session.room_name}</code>
+        <div className="mb-3 flex items-center justify-between gap-3 text-sm text-slate-700">
+          <span>
+            Phòng: <code>{session.room_name}</code>
+          </span>
+          <ConnectionBanner />
         </div>
-        <ClassroomStage />
+        {error ? <ErrorAlert error={error} className="mb-3" /> : null}
+        <ClassroomStage>
+          <ClassroomControls />
+        </ClassroomStage>
       </LiveKitRoom>
     );
   }
@@ -132,6 +166,9 @@ export function VideoCallTab({ courseId, isCourseTeacher, isEnrolled }) {
           ? 'Mở lớp học để học viên đã ghi danh có thể tham gia.'
           : 'Tham gia lớp học trực tuyến cùng giáo viên và bạn học.'}
       </p>
+      {leftRoom && !error ? (
+        <p className="mt-3 text-sm text-slate-600">Bạn đã rời phòng học.</p>
+      ) : null}
       {error ? <ErrorAlert error={error} className="mx-auto mt-4 max-w-lg text-left" /> : null}
       <button
         type="button"
@@ -139,7 +176,13 @@ export function VideoCallTab({ courseId, isCourseTeacher, isEnrolled }) {
         onClick={handleJoin}
         className="mt-5 rounded-md bg-blue-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-60"
       >
-        {joining ? 'Đang kết nối...' : isCourseTeacher ? 'Mở lớp học' : 'Vào lớp học'}
+        {joining
+          ? 'Đang kết nối...'
+          : leftRoom
+            ? 'Vào lại lớp học'
+            : isCourseTeacher
+              ? 'Mở lớp học'
+              : 'Vào lớp học'}
       </button>
       {!canJoin ? (
         <p className="mt-2 text-xs text-slate-500">Bạn cần ghi danh khóa học để vào phòng.</p>
