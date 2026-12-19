@@ -228,7 +228,14 @@ export function CourseDetailPage() {
         ) : null}
 
         {activeTab === 'students' && (isCourseTeacher || user?.role === 'admin') ? (
-          <TeacherStudentsTab courseId={courseId} course={course} students={students} />
+          <TeacherStudentsTab
+            courseId={courseId}
+            course={course}
+            students={students}
+            lectures={lectures}
+            quizzes={quizzes}
+            onOpenVideo={() => handleSelectTab('video')}
+          />
         ) : null}
       </div>
     </div>
