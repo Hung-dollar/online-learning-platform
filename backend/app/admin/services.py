@@ -73,6 +73,12 @@ def update_user_role(user_id: int, new_role: str, admin_user):
     return user, None
 
 
+def get_users():
+    """Lấy danh sách toàn bộ người dùng, sắp xếp theo ID tăng dần."""
+    users = User.query.order_by(User.id.asc()).all()
+    return [user.to_dict() for user in users]
+
+
 def get_audit_logs():
     """Lấy toàn bộ audit logs, mới nhất trước."""
     logs = AuditLog.query.order_by(AuditLog.created_at.desc()).all()
