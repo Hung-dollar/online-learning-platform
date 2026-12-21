@@ -1,14 +1,15 @@
 """Admin REST API – Contract 2 (TV1 → TV4).
 
 Endpoints:
-    POST  /api/admin/courses         – Tạo khóa học & gán Teacher
+    POST  /api/admin/courses          – Tạo khóa học & gán Teacher
+    GET   /api/admin/users            – Danh sách người dùng
     PATCH /api/admin/users/<id>/role  – Nâng/hạ quyền user
-    GET   /api/admin/logs            – Xem nhật ký hệ thống
+    GET   /api/admin/logs             – Xem nhật ký hệ thống
 """
 
 from flask import Blueprint, g, jsonify, request
 
-from app.admin.services import create_course, get_audit_logs, update_user_role
+from app.admin.services import create_course, get_audit_logs, get_users, update_user_role
 from app.core.security import login_required, require_role
 
 admin_bp = Blueprint("admin", __name__)
@@ -73,6 +74,16 @@ def admin_create_course():
         ),
         201,
     )
+
+
+# ---- GET /api/admin/users ---------------------------------------------------
+
+@admin_bp.route("/users", methods=["GET"])
+@login_required
+@require_role("admin")
+def admin_list_users():
+    users = get_users()
+    return jsonify({"users": users}), 200
 
 
 # ---- PATCH /api/admin/users/<id>/role ----------------------------------------

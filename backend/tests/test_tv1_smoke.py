@@ -130,6 +130,16 @@ with app.app_context():
     r = client2.get("/api/admin/logs")
     check("Learner GET /admin/logs → 403", r.status_code == 403)
 
+    r = client2.get("/api/admin/users")
+    check("Learner GET /admin/users → 403", r.status_code == 403)
+
+    # Admin lists users
+    r = client.get("/api/admin/users")
+    check("Admin GET /admin/users → 200", r.status_code == 200)
+    users_list = r.get_json()["users"]
+    check("users list has ≥2 users", len(users_list) >= 2)
+    check("users have email & role", all("email" in u and "role" in u for u in users_list))
+
     # Promote learner to teacher
     learner_id = User.query.filter_by(email="learner@test.com").first().id
     r = client.patch(f"/api/admin/users/{learner_id}/role",
