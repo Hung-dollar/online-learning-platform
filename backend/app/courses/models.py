@@ -93,3 +93,10 @@ class Enrollment(db.Model):
     )
 
     student = db.relationship("User", foreign_keys=[user_id])
+
+
+class EnrollmentRequest(db.Model):
+    __tablename__ = "enrollment_requests"
+
+    course_id = db.Column(db.Integer, db.ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)

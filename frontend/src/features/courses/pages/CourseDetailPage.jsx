@@ -39,6 +39,7 @@ export function CourseDetailPage() {
 
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [reviewing, setReviewing] = useState(false);
   const [enrolling, setEnrolling] = useState(false);
   const [error, setError] = useState(null);
 
@@ -86,13 +87,26 @@ export function CourseDetailPage() {
   const handleEnroll = async () => {
     setEnrolling(true);
     try {
-      await courseService.enrollCourse(courseId);
-      toast.success('Đăng ký khóa học thành công!');
+      const result = await courseService.enrollCourse(courseId);
+      toast.success(result.message);
       await loadCourseDetail();
     } catch (err) {
       toast.error(err.message || 'Không thể đăng ký khóa học');
     } finally {
       setEnrolling(false);
+    }
+  };
+
+  const handleReview = async (studentId, decision) => {
+    setReviewing(true);
+    try {
+      await courseService.reviewEnrollment(courseId, studentId, decision);
+      toast.success(decision === 'approve' ? 'Đã duyệt học viên vào lớp' : 'Đã từ chối yêu cầu');
+    } catch (err) {
+      toast.error(err.message || 'Không thể xử lý yêu cầu');
+    } finally {
+      await loadCourseDetail();
+      setReviewing(false);
     }
   };
 
@@ -117,6 +131,7 @@ export function CourseDetailPage() {
   const course = detail?.course || {};
   const lectures = detail?.lectures || [];
   const quizzes = detail?.quizzes || [];
+  const pending = detail?.pending_students || [];
   const students = detail?.students || [];
 
   const isCourseTeacher =
@@ -130,7 +145,7 @@ export function CourseDetailPage() {
     { id: 'discussions', label: 'Thảo luận', icon: MessageSquare },
     { id: 'video', label: 'Phòng học Video', icon: Video },
     ...(isCourseTeacher || user?.role === 'admin'
-      ? [{ id: 'students', label: 'Quản lý học viên', count: students.length, icon: Users }]
+      ? [{ id: 'students', label: pending.length ? `Quản lý học viên (${pending.length} chờ duyệt)` : 'Quản lý học viên', count: students.length, icon: Users }]
       : []),
   ];
 
@@ -176,116 +191,149 @@ export function CourseDetailPage() {
           {user?.role === 'learner' && !isEnrolled ? (
             <button
               type="button"
-              disabled={enrolling}
+              disabled={course.is_pending || enrolling}
               onClick={handleEnroll}
               className="shrink-0 rounded-md bg-blue-700 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
             >
-              {enrolling ? 'Đang đăng ký...' : 'Đăng ký khóa học'}
+              {course.is_pending ? 'Chờ giáo viên duyệt' : enrolling ? 'Đang gửi...' : 'Xin vào lớp'}
             </button>
           ) : null}
         </div>
       </div>
 
-      <Tabs
-        tabs={tabs}
-        activeTab={activeTab}
-        onChange={handleSelectTab}
-        ariaLabel="Nội dung khóa học"
-      />
-
-      <div role="tabpanel" aria-labelledby={`tab-${activeTab}`} tabIndex={0}>
-        {activeTab === 'lectures' ? (
-          <LecturesTab
-            courseId={courseId}
-            lectures={lectures}
-            isCourseTeacher={isCourseTeacher}
-            isEnrolled={isEnrolled}
-            userRole={user?.role}
-            onLecturesChanged={loadCourseDetail}
-            onEnrollRequest={handleEnroll}
+      {user?.role === 'learner' && !isEnrolled ? (
+        <p className="rounded-lg bg-blue-50 p-4 text-sm text-blue-900">
+          {course.is_pending
+            ? 'Yêu cầu đã được gửi. Hãy tải lại trang sau khi giáo viên duyệt để vào lớp.'
+            : 'Bạn cần được giáo viên duyệt trước khi vào lớp.'}
+        </p>
+      ) : (
+        <>
+          <Tabs
+            tabs={tabs}
+            activeTab={activeTab}
+            onChange={handleSelectTab}
+            ariaLabel="Nội dung khóa học"
           />
-        ) : null}
 
-        {activeTab === 'quizzes' ? (
-          <QuizzesTab
-            courseId={courseId}
-            quizzes={quizzes}
-            isCourseTeacher={isCourseTeacher}
-            isEnrolled={isEnrolled}
-            userRole={user?.role}
-            onQuizzesChanged={loadCourseDetail}
-            onEnrollRequest={handleEnroll}
-          />
-        ) : null}
+          <div role="tabpanel" aria-labelledby={`tab-${activeTab}`} tabIndex={0}>
+            {activeTab === 'lectures' ? (
+              <LecturesTab
+                courseId={courseId}
+                lectures={lectures}
+                isCourseTeacher={isCourseTeacher}
+                isEnrolled={isEnrolled}
+                userRole={user?.role}
+                onLecturesChanged={loadCourseDetail}
+                onEnrollRequest={handleEnroll}
+              />
+            ) : null}
 
-        {activeTab === 'discussions' ? (
-          <DiscussionsTab
-            courseId={courseId}
-            course={course}
-            isCourseTeacher={isCourseTeacher}
-            isEnrolled={isEnrolled}
-          />
-        ) : null}
+            {activeTab === 'quizzes' ? (
+              <QuizzesTab
+                courseId={courseId}
+                quizzes={quizzes}
+                isCourseTeacher={isCourseTeacher}
+                isEnrolled={isEnrolled}
+                userRole={user?.role}
+                onQuizzesChanged={loadCourseDetail}
+                onEnrollRequest={handleEnroll}
+              />
+            ) : null}
 
-        {activeTab === 'video' ? (
-          <Suspense fallback={<Spinner label="Đang tải phòng học video..." />}>
-            <VideoCallTab
-              courseId={courseId}
-              course={course}
-              isCourseTeacher={isCourseTeacher}
-              isEnrolled={isEnrolled}
-            />
-          </Suspense>
-        ) : null}
+            {activeTab === 'discussions' ? (
+              <DiscussionsTab
+                courseId={courseId}
+                course={course}
+                isCourseTeacher={isCourseTeacher}
+                isEnrolled={isEnrolled}
+              />
+            ) : null}
 
-        {activeTab === 'students' && (isCourseTeacher || user?.role === 'admin') ? (
-          <TeacherStudentsTab
-            courseId={courseId}
-            course={course}
-            students={students}
-            lectures={lectures}
-            quizzes={quizzes}
-            onOpenVideo={() => handleSelectTab('video')}
-          />
-        ) : null}
-      </div>
+            {activeTab === 'video' ? (
+              <Suspense fallback={<Spinner label="Đang tải phòng học video..." />}>
+                <VideoCallTab
+                  courseId={courseId}
+                  course={course}
+                  isCourseTeacher={isCourseTeacher}
+                  isEnrolled={isEnrolled}
+                />
+              </Suspense>
+            ) : null}
 
-      {LEARNING_FLOW.includes(activeTab) ? (
-        <nav
-          aria-label="Điều hướng luồng học tập"
-          className="flex items-center justify-between gap-3 border-t border-slate-200 pt-4 text-sm"
-        >
-          {(() => {
-            const idx = LEARNING_FLOW.indexOf(activeTab);
-            const prev = tabs.find((t) => t.id === LEARNING_FLOW[idx - 1]);
-            const next = tabs.find((t) => t.id === LEARNING_FLOW[idx + 1]);
-            return (
+            {activeTab === 'students' && (isCourseTeacher || user?.role === 'admin') ? (
               <>
-                {prev ? (
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTab(prev.id)}
-                    className="font-medium text-slate-700 hover:text-blue-700"
-                  >
-                    ← {prev.label}
-                  </button>
-                ) : (
-                  <span />
+                {isCourseTeacher && pending.length > 0 && (
+                  <section className="mb-5 rounded-lg border border-slate-300 bg-white p-5">
+                    <h2 className="font-semibold">Yêu cầu vào lớp ({pending.length})</h2>
+                    {pending.map((student) => (
+                      <div key={student.id} className="flex flex-wrap items-center gap-3 border-b border-slate-200 py-3 last:border-0">
+                        <div className="mr-auto">
+                          <p className="font-medium">{student.full_name}</p>
+                          <p className="text-sm text-slate-600">{student.email}</p>
+                        </div>
+                        <button disabled={reviewing} onClick={() => handleReview(student.id, 'approve')}
+                          className="rounded-md bg-blue-700 px-4 py-2 text-sm text-white disabled:opacity-60">
+                          Duyệt
+                        </button>
+                        <button disabled={reviewing} onClick={() => handleReview(student.id, 'reject')}
+                          className="rounded-md border border-red-300 px-4 py-2 text-sm text-red-700 disabled:opacity-60">
+                          Từ chối
+                        </button>
+                      </div>
+                    ))}
+                  </section>
                 )}
-                {next ? (
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTab(next.id)}
-                    className="font-medium text-blue-700 hover:text-blue-800"
-                  >
-                    {next.label} →
-                  </button>
-                ) : null}
+                <TeacherStudentsTab
+                courseId={courseId}
+                course={course}
+                students={students}
+                lectures={lectures}
+                quizzes={quizzes}
+                onOpenVideo={() => handleSelectTab('video')}
+              />
               </>
-            );
-          })()}
-        </nav>
-      ) : null}
+            ) : null}
+          </div>
+
+          {LEARNING_FLOW.includes(activeTab) ? (
+            <nav
+              aria-label="Điều hướng luồng học tập"
+              className="flex items-center justify-between gap-3 border-t border-slate-200 pt-4 text-sm"
+            >
+              {(() => {
+                const idx = LEARNING_FLOW.indexOf(activeTab);
+                const prev = tabs.find((t) => t.id === LEARNING_FLOW[idx - 1]);
+                const next = tabs.find((t) => t.id === LEARNING_FLOW[idx + 1]);
+                return (
+                  <>
+                    {prev ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectTab(prev.id)}
+                        className="font-medium text-slate-700 hover:text-blue-700"
+                      >
+                        ← {prev.label}
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                    {next ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectTab(next.id)}
+                        className="font-medium text-blue-700 hover:text-blue-800"
+                      >
+                        {next.label} →
+                      </button>
+                    ) : null}
+                  </>
+                );
+              })()}
+            </nav>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }
