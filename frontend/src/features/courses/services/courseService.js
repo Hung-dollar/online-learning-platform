@@ -8,6 +8,7 @@ function normalizeCourseDetail(data) {
     course,
     lectures: data.lectures ?? course.lectures ?? [],
     quizzes: data.quizzes ?? course.quizzes ?? [],
+    pending_students: data.pending_students ?? [],
     students: data.students ?? course.students ?? [],
   };
 }
@@ -27,6 +28,10 @@ export const courseService = {
     }
     const { data } = await httpClient.get(`/courses/${courseId}`);
     return normalizeCourseDetail(data);
+  },
+
+  async reviewEnrollment(courseId, studentId, decision) {
+    await httpClient.post(`/courses/${courseId}/enrollment-requests/${studentId}/${decision}`, {});
   },
 
   async enrollCourse(courseId) {

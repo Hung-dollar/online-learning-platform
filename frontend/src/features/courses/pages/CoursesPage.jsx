@@ -56,10 +56,10 @@ export function CoursesPage() {
   const handleEnroll = async (course) => {
     setEnrollingId(course.id);
     try {
-      await courseService.enrollCourse(course.id);
-      toast.success(`Đã đăng ký khóa học "${course.title}"`);
+      const result = await courseService.enrollCourse(course.id);
+      toast.success(result.message);
       setCourses((prev) =>
-        prev.map((c) => (c.id === course.id ? { ...c, is_enrolled: true } : c)),
+        prev.map((c) => (c.id === course.id ? { ...c, is_enrolled: result.is_enrolled, is_pending: result.is_pending } : c)),
       );
     } catch (err) {
       toast.error(err.message || 'Không thể đăng ký khóa học');
@@ -204,11 +204,11 @@ export function CoursesPage() {
                     {user?.role === 'learner' && !course.is_enrolled ? (
                       <button
                         type="button"
-                        disabled={enrollingId === course.id}
+                        disabled={course.is_pending || enrollingId === course.id}
                         onClick={() => handleEnroll(course)}
                         className="flex-1 rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
                       >
-                        {enrollingId === course.id ? 'Đang đăng ký...' : 'Đăng ký học'}
+                        {course.is_pending ? 'Chờ giáo viên duyệt' : enrollingId === course.id ? 'Đang gửi...' : 'Xin vào lớp'}
                       </button>
                     ) : null}
 
@@ -220,7 +220,7 @@ export function CoursesPage() {
                           : 'w-full bg-blue-700 text-white hover:bg-blue-800'
                       }`}
                     >
-                      {isTeaching ? 'Quản lý khóa học' : 'Vào khóa học'}
+                      {isTeaching ? 'Quản lý khóa học' : user?.role === 'learner' && !course.is_enrolled ? 'Xem chi tiết' : 'Vào khóa học'}
                       <ArrowRight className="h-4 w-4" />
                     </Link>
                   </div>

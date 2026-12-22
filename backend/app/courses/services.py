@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.auth.models import User
 from app.core.database import db
-from app.courses.models import Course, CourseTeacher, Enrollment
+from app.courses.models import Course, CourseTeacher, Enrollment, EnrollmentRequest
 from app.lectures.models import Lecture
 from app.quizzes.models import Quiz, QuizAttempt, QuizQuestion
 
@@ -118,8 +118,12 @@ def list_courses_for_user(user) -> list[dict]:
     course_ids = [c.id for c in courses]
     teachers_map = _fetch_course_teachers_map(course_ids)
 
+    pending_ids = set()
     enrolled_ids: set[int] = set()
     if user.role == "learner":
+        pending_ids = {
+            row.course_id for row in EnrollmentRequest.query.filter_by(user_id=user.id)
+        }
         enrolled_rows = (
             db.session.query(Enrollment.course_id)
             .filter(
@@ -152,6 +156,7 @@ def list_courses_for_user(user) -> list[dict]:
             "created_at": format_iso_utc(course.created_at),
             "teachers": teachers_map.get(course.id, []),
             "is_enrolled": course.id in enrolled_ids,
+            "is_pending": course.id in pending_ids,
             "lecture_count": lecture_counts.get(course.id, 0),
             "quiz_count": quiz_counts.get(course.id, 0),
         }
@@ -272,6 +277,8 @@ def get_course_detail(course_id: int, user):
         "created_at": format_iso_utc(course.created_at),
         "teachers": teachers,
         "is_enrolled": enrolled,
+        "is_pending": user.role == "learner" and not enrolled
+        and db.session.get(EnrollmentRequest, (course_id, user.id)) is not None,
         "lecture_count": len(lectures),
         "quiz_count": len(quizzes),
     }
@@ -281,6 +288,14 @@ def get_course_detail(course_id: int, user):
         "lectures": serialized_lectures,
         "quizzes": serialized_quizzes,
     }
+    if is_teacher:
+        pending = (
+            db.session.query(User.id, User.full_name, User.email)
+            .join(EnrollmentRequest, EnrollmentRequest.user_id == User.id)
+            .filter(EnrollmentRequest.course_id == course_id, User.role == "learner")
+            .order_by(User.id)
+        )
+        payload["pending_students"] = [dict(row._mapping) for row in pending]
     if can_manage:
         payload["students"] = _build_course_students(course_id, len(quizzes))
 
@@ -288,38 +303,51 @@ def get_course_detail(course_id: int, user):
 
 
 def enroll_learner_in_course(course_id: int, user):
-    """Đăng ký học viên vào khóa học (idempotent)."""
-    course = db.session.get(Course, course_id)
-    if not course:
+    if not db.session.get(Course, course_id):
         return None, "NOT_FOUND", "Không tìm thấy khóa học", 404
 
-    existing = Enrollment.query.filter_by(
-        course_id=course_id, user_id=user.id
-    ).first()
-    if existing:
-        return (
-            {"message": "Bạn đã đăng ký khóa học này", "is_enrolled": True},
-            None,
-            None,
-            200,
-        )
+    key = (course_id, user.id)
+    approved = {"message": "Bạn đã vào lớp", "is_enrolled": True, "is_pending": False}
+    pending = {"message": "Đã gửi yêu cầu, đang chờ giáo viên duyệt", "is_enrolled": False, "is_pending": True}
+    if db.session.get(Enrollment, key):
+        return approved, None, None, 200
+    if db.session.get(EnrollmentRequest, key):
+        return pending, None, None, 200
 
-    enrollment = Enrollment(course_id=course_id, user_id=user.id)
-    db.session.add(enrollment)
+    db.session.add(EnrollmentRequest(course_id=course_id, user_id=user.id))
     try:
+        db.session.flush()
+        # A teacher may have approved an earlier request during this retry.
+        if db.session.get(Enrollment, key):
+            db.session.rollback()
+            return approved, None, None, 200
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
-        return (
-            {"message": "Bạn đã đăng ký khóa học này", "is_enrolled": True},
-            None,
-            None,
-            200,
-        )
+        if db.session.get(Enrollment, key):
+            return approved, None, None, 200
+        if db.session.get(EnrollmentRequest, key):
+            return pending, None, None, 200
+        raise
+    return pending, None, None, 201
 
-    return (
-        {"message": "Đăng ký khóa học thành công", "is_enrolled": True},
-        None,
-        None,
-        201,
-    )
+
+def review_enrollment(course_id, student_id, decision, user):
+    if not is_course_teacher(user, course_id):
+        return error_response("FORBIDDEN", "Bạn không phụ trách khóa học này", 403)
+    if decision not in ("approve", "reject"):
+        return error_response("VALIDATION_ERROR", "Lựa chọn không hợp lệ", 400)
+
+    removed = EnrollmentRequest.query.filter_by(
+        course_id=course_id, user_id=student_id
+    ).delete(synchronize_session=False)
+    if not removed:
+        return error_response("NOT_FOUND", "Yêu cầu không còn chờ duyệt", 404)
+    if decision == "approve":
+        student = db.session.get(User, student_id)
+        if not student or student.role != "learner":
+            db.session.rollback()
+            return error_response("FORBIDDEN", "Tài khoản không phải học viên", 403)
+        db.session.add(Enrollment(course_id=course_id, user_id=student_id))
+    db.session.commit()
+    return jsonify({"is_enrolled": decision == "approve"}), 200
