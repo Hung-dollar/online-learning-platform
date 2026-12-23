@@ -330,15 +330,17 @@ with app.app_context():
     r = l1_client.post(f"/api/courses/{course1_id}/enroll")
     check_d8_error("Enroll without CSRF -> 403", r, 403, "CSRF_ERROR")
 
-    # Learner 1 enrolls (201), repeat is idempotent (200)
+    # Learner 1 requests enrollment (201 pending), repeat while pending is idempotent (200)
     r = l1_client.post(
         f"/api/courses/{course1_id}/enroll",
         json={},
         headers={"X-CSRF-Token": l1_csrf},
     )
     check(
-        "Learner 1 enroll -> 201 & is_enrolled=True",
-        r.status_code == 201 and r.get_json()["is_enrolled"] is True,
+        "Learner 1 enroll request -> 201 & is_pending=True, is_enrolled=False",
+        r.status_code == 201
+        and r.get_json()["is_enrolled"] is False
+        and r.get_json()["is_pending"] is True,
     )
     r = l1_client.post(
         f"/api/courses/{course1_id}/enroll",
@@ -346,8 +348,85 @@ with app.app_context():
         headers={"X-CSRF-Token": l1_csrf},
     )
     check(
-        "Learner 1 repeat enroll -> 200 idempotent",
+        "Learner 1 repeat enroll while pending -> 200 idempotent",
+        r.status_code == 200
+        and r.get_json()["is_enrolled"] is False
+        and r.get_json()["is_pending"] is True,
+    )
+
+    # While pending, Learner 1 still cannot access lecture content
+    r = l1_client.get(f"/api/courses/{course1_id}/lectures")
+    check_d8_error("Pending Learner 1 GET /lectures -> 403", r, 403, "FORBIDDEN")
+
+    # Assigned Teacher 1 sees Learner 1 in pending_students
+    r = t1_client.get(f"/api/courses/{course1_id}")
+    pending_ids = [s["id"] for s in r.get_json().get("pending_students", [])]
+    check(
+        "Teacher 1 sees Learner 1 in pending_students",
+        r.status_code == 200 and l1_id in pending_ids,
+    )
+
+    # Security checks on enrollment review endpoint
+    r = t2_client.post(
+        f"/api/courses/{course1_id}/enrollment-requests/{l1_id}/approve",
+        headers={"X-CSRF-Token": t2_csrf},
+    )
+    check_d8_error("Unassigned Teacher 2 approve -> 403", r, 403, "FORBIDDEN")
+
+    r = l1_client.post(
+        f"/api/courses/{course1_id}/enrollment-requests/{l1_id}/approve",
+        headers={"X-CSRF-Token": l1_csrf},
+    )
+    check_d8_error("Learner self-approve -> 403", r, 403, "FORBIDDEN")
+
+    r = t1_client.post(
+        f"/api/courses/{course1_id}/enrollment-requests/{l1_id}/invalid",
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    check_d8_error("Teacher 1 invalid decision -> 400", r, 400, "VALIDATION_ERROR")
+
+    # Teacher 1 rejects Learner 1, then re-reviewing returns 404
+    r = t1_client.post(
+        f"/api/courses/{course1_id}/enrollment-requests/{l1_id}/reject",
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    check(
+        "Teacher 1 rejects Learner 1 -> 200 & is_enrolled=False",
+        r.status_code == 200 and r.get_json()["is_enrolled"] is False,
+    )
+    r = t1_client.post(
+        f"/api/courses/{course1_id}/enrollment-requests/{l1_id}/reject",
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    check_d8_error("Review already handled request -> 404", r, 404, "NOT_FOUND")
+
+    # Learner 1 re-requests and Teacher 1 approves
+    r = l1_client.post(
+        f"/api/courses/{course1_id}/enroll",
+        json={},
+        headers={"X-CSRF-Token": l1_csrf},
+    )
+    check("Learner 1 re-requests after reject -> 201", r.status_code == 201)
+
+    r = t1_client.post(
+        f"/api/courses/{course1_id}/enrollment-requests/{l1_id}/approve",
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    check(
+        "Teacher 1 approves Learner 1 -> 200 & is_enrolled=True",
         r.status_code == 200 and r.get_json()["is_enrolled"] is True,
+    )
+
+    r = l1_client.post(
+        f"/api/courses/{course1_id}/enroll",
+        json={},
+        headers={"X-CSRF-Token": l1_csrf},
+    )
+    check(
+        "Approved Learner 1 repeat enroll -> 200 & is_enrolled=True, is_pending=False",
+        r.status_code == 200
+        and r.get_json()["is_enrolled"] is True
+        and r.get_json()["is_pending"] is False,
     )
 
     # Enrolled Learner 1 now sees full lecture content
@@ -548,11 +627,19 @@ with app.app_context():
 
     # ---- [5] Results Isolation & Teacher Student Progress --------------------
     print("\n[5] Quiz results isolation & Teacher student progress stats")
-    # Enroll Learner 2 and submit 3/3
-    l2_client.post(
+    # Learner 2 requests enrollment, Teacher 1 approves, then Learner 2 submits 3/3
+    r_req = l2_client.post(
         f"/api/courses/{course1_id}/enroll",
         json={},
         headers={"X-CSRF-Token": l2_csrf},
+    )
+    r_app = t1_client.post(
+        f"/api/courses/{course1_id}/enrollment-requests/{l2_id}/approve",
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    check(
+        "Learner 2 requested & approved by Teacher 1",
+        r_req.status_code == 201 and r_app.status_code == 200,
     )
     r = l2_client.post(
         f"/api/quizzes/{quiz_id}/attempts",
