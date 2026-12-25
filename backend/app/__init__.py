@@ -55,7 +55,7 @@ def create_app():
         from app.courses.models import CourseTeacher  # noqa: F401
         from app.courses.models import Enrollment  # noqa: F401
         from app.courses.models import EnrollmentRequest  # noqa: F401
-        from app.lectures.models import Lecture  # noqa: F401
+        from app.lectures.models import Lecture, LectureCompletion  # noqa: F401
         from app.quizzes.models import Quiz, QuizAttempt, QuizQuestion  # noqa: F401
         from app.discussions.discussion_models import Discussion, DiscussionReply  # noqa: F401
         from app.video_calls.video_session import VideoSession  # noqa: F401
@@ -113,7 +113,7 @@ def create_app():
     # ---- Register Blueprints -------------------------------------------------
     from app.admin.routes import admin_bp
     from app.auth.routes import auth_bp
-    from app.courses.routes import courses_bp
+    from app.courses.routes import courses_bp, users_bp
     from app.lectures.routes import lectures_bp
     from app.quizzes.routes import quizzes_bp
     from app.discussions.reply_routes import replies
@@ -124,6 +124,7 @@ def create_app():
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
     app.register_blueprint(admin_bp, url_prefix="/api/admin")
     app.register_blueprint(courses_bp, url_prefix="/api/courses")
+    app.register_blueprint(users_bp, url_prefix="/api/users")
     app.register_blueprint(lectures_bp, url_prefix="/api")
     app.register_blueprint(quizzes_bp, url_prefix="/api")
 

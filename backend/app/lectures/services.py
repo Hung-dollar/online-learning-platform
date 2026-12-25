@@ -3,11 +3,17 @@
 from urllib.parse import urlsplit
 
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 
 from app.core.database import db
 from app.courses.models import Course
-from app.courses.services import can_access_course_content, can_manage_course
-from app.lectures.models import Lecture
+from app.courses.services import (
+    can_access_course_content,
+    can_manage_course,
+    compute_course_progress,
+    is_enrolled_learner,
+)
+from app.lectures.models import Lecture, LectureCompletion
 
 ALLOWED_CONTENT_TYPES = frozenset({"video", "article"})
 
@@ -97,7 +103,29 @@ def list_course_lectures(course_id: int, user):
         .order_by(Lecture.order_index.asc(), Lecture.id.asc())
         .all()
     )
-    return [lec.to_dict(include_content=True) for lec in lectures], None, None, 200
+    completed_ids: set[int] = set()
+    if user.role == "learner" and lectures:
+        completed_ids = {
+            row[0]
+            for row in db.session.query(LectureCompletion.lecture_id)
+            .filter(
+                LectureCompletion.user_id == user.id,
+                LectureCompletion.lecture_id.in_([lec.id for lec in lectures]),
+            )
+            .all()
+        }
+    return (
+        [
+            lec.to_dict(
+                include_content=True,
+                is_completed=(lec.id in completed_ids) if user.role == "learner" else False,
+            )
+            for lec in lectures
+        ],
+        None,
+        None,
+        200,
+    )
 
 
 def create_lecture(course_id: int, data: dict):
@@ -222,3 +250,45 @@ def delete_lecture(lecture_id: int, user):
     db.session.delete(lecture)
     db.session.commit()
     return {"message": "Đã xóa bài giảng"}, None, None, 200
+
+
+def set_lecture_completion(lecture_id: int, user, completed: bool):
+    """Đánh dấu hoặc bỏ đánh dấu hoàn thành bài giảng (idempotent cho Learner)."""
+    lecture = db.session.get(Lecture, lecture_id)
+    if not lecture:
+        return None, "NOT_FOUND", "Không tìm thấy bài giảng", 404
+
+    if not is_enrolled_learner(user, lecture.course_id):
+        return (
+            None,
+            "FORBIDDEN",
+            "Bạn cần ghi danh khóa học để cập nhật tiến độ bài giảng",
+            403,
+        )
+
+    existing = db.session.get(LectureCompletion, (user.id, lecture_id))
+    if completed:
+        if not existing:
+            db.session.add(
+                LectureCompletion(user_id=user.id, lecture_id=lecture_id)
+            )
+            try:
+                db.session.commit()
+            except IntegrityError:
+                db.session.rollback()
+    else:
+        if existing:
+            db.session.delete(existing)
+            db.session.commit()
+
+    progress = compute_course_progress(lecture.course_id, user.id)
+    return (
+        {
+            "completed": completed,
+            "lecture_id": lecture_id,
+            "progress": progress,
+        },
+        None,
+        None,
+        200,
+    )

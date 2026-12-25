@@ -1,4 +1,6 @@
-"""Lecture model – Contract 5 Rev 002 (TV2)."""
+"""Lecture & LectureCompletion models – Contract 5 Rev 002 & 005 (TV2)."""
+
+from datetime import datetime, timezone
 
 from app.core.database import db
 
@@ -21,9 +23,9 @@ class Lecture(db.Model):
     body = db.Column(db.Text, nullable=False, default="")
     order_index = db.Column(db.Integer, nullable=False, default=1)
 
-    def to_dict(self, include_content: bool = True):
+    def to_dict(self, include_content: bool = True, is_completed: bool | None = None):
         """Serialize bài giảng theo Contract 3; ẩn nội dung nếu chưa được phép xem."""
-        return {
+        data = {
             "id": self.id,
             "course_id": self.course_id,
             "title": self.title,
@@ -32,3 +34,27 @@ class Lecture(db.Model):
             "body": self.body if include_content else "",
             "order_index": self.order_index,
         }
+        if is_completed is not None:
+            data["is_completed"] = bool(is_completed)
+        return data
+
+
+class LectureCompletion(db.Model):
+    """Đánh dấu bài giảng đã hoàn thành của học viên (Phase 2 – Rev 005)."""
+
+    __tablename__ = "lecture_completions"
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    lecture_id = db.Column(
+        db.Integer,
+        db.ForeignKey("lectures.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    )
+    completed_at = db.Column(
+        db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
+    )

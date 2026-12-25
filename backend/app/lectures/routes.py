@@ -5,6 +5,8 @@ Endpoints:
     POST   /api/courses/<id>/lectures – Tạo bài giảng mới (Teacher phụ trách / Admin)
     PUT    /api/lectures/<id>         – Cập nhật bài giảng
     DELETE /api/lectures/<id>         – Xóa bài giảng
+    POST   /api/lectures/<id>/complete – Đánh dấu đã hoàn thành bài giảng (Learner)
+    DELETE /api/lectures/<id>/complete – Bỏ đánh dấu hoàn thành bài giảng (Learner)
 """
 
 from flask import Blueprint, g, jsonify, request
@@ -15,6 +17,7 @@ from app.lectures.services import (
     create_lecture,
     delete_lecture,
     list_course_lectures,
+    set_lecture_completion,
     update_lecture,
 )
 
@@ -69,6 +72,30 @@ def edit_lecture(lecture_id):
 def remove_lecture(lecture_id):
     payload, err_code, err_msg, status = delete_lecture(
         lecture_id, g.current_user
+    )
+    if err_code:
+        return error_response(err_code, err_msg, status)
+    return jsonify(payload), status
+
+
+@lectures_bp.route("/lectures/<int:lecture_id>/complete", methods=["POST"])
+@login_required
+@require_role("learner")
+def mark_lecture_complete(lecture_id):
+    payload, err_code, err_msg, status = set_lecture_completion(
+        lecture_id, g.current_user, True
+    )
+    if err_code:
+        return error_response(err_code, err_msg, status)
+    return jsonify(payload), status
+
+
+@lectures_bp.route("/lectures/<int:lecture_id>/complete", methods=["DELETE"])
+@login_required
+@require_role("learner")
+def unmark_lecture_complete(lecture_id):
+    payload, err_code, err_msg, status = set_lecture_completion(
+        lecture_id, g.current_user, False
     )
     if err_code:
         return error_response(err_code, err_msg, status)
