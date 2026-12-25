@@ -25,100 +25,59 @@ def _parse_int(value, field_name: str):
     return None, f"{field_name} phải là số nguyên"
 
 
-def create_quiz(course_id: int, data: dict):
-    """Tạo bài kiểm tra trắc nghiệm và danh sách câu hỏi trong 1 transaction."""
-    course = db.session.get(Course, course_id)
-    if not course:
-        return None, "NOT_FOUND", "Không tìm thấy khóa học", 404
-
-    raw_title = data.get("title")
+def _validate_quiz_title(raw_title):
     if not isinstance(raw_title, str) or not raw_title.strip():
-        return None, "BAD_REQUEST", "Tiêu đề bài kiểm tra là bắt buộc", 400
+        return None, "Tiêu đề bài kiểm tra là bắt buộc"
     title = raw_title.strip()
     if len(title) > 255:
-        return (
-            None,
-            "BAD_REQUEST",
-            "Tiêu đề bài kiểm tra không được vượt quá 255 ký tự",
-            400,
-        )
+        return None, "Tiêu đề bài kiểm tra không được vượt quá 255 ký tự"
+    return title, None
 
-    raw_duration = data.get("duration_minutes", 15)
+
+def _validate_quiz_duration(raw_duration):
     if raw_duration is None:
         raw_duration = 15
     duration_minutes, err = _parse_int(raw_duration, "duration_minutes")
     if err or duration_minutes < 1 or duration_minutes > 300:
-        return (
-            None,
-            "BAD_REQUEST",
-            "duration_minutes phải là số nguyên từ 1 đến 300",
-            400,
-        )
+        return None, "duration_minutes phải là số nguyên từ 1 đến 300"
+    return duration_minutes, None
 
-    raw_questions = data.get("questions")
+
+def _validate_quiz_questions(raw_questions):
     if not isinstance(raw_questions, list) or len(raw_questions) == 0:
-        return (
-            None,
-            "BAD_REQUEST",
-            "Cần nhập ít nhất 1 câu hỏi cho bài kiểm tra",
-            400,
-        )
+        return None, "Cần nhập ít nhất 1 câu hỏi cho bài kiểm tra"
 
     validated_questions = []
     for idx, raw_q in enumerate(raw_questions, start=1):
         if not isinstance(raw_q, dict):
-            return (
-                None,
-                "BAD_REQUEST",
-                f"Câu hỏi #{idx} không đúng định dạng",
-                400,
-            )
+            return None, f"Câu hỏi #{idx} không đúng định dạng"
 
         raw_text = raw_q.get("question_text")
         if not isinstance(raw_text, str) or not raw_text.strip():
-            return (
-                None,
-                "BAD_REQUEST",
-                f"Câu hỏi #{idx} thiếu nội dung question_text",
-                400,
-            )
+            return None, f"Câu hỏi #{idx} thiếu nội dung question_text"
 
         raw_options = raw_q.get("options")
         if not isinstance(raw_options, list) or len(raw_options) < 2:
-            return (
-                None,
-                "BAD_REQUEST",
-                f"Câu hỏi #{idx} cần ít nhất 2 phương án trả lời",
-                400,
-            )
+            return None, f"Câu hỏi #{idx} cần ít nhất 2 phương án trả lời"
 
         options = []
         for opt in raw_options:
             if not isinstance(opt, str) or not opt.strip():
                 return (
                     None,
-                    "BAD_REQUEST",
                     f"Câu hỏi #{idx} có phương án trả lời trống hoặc không hợp lệ",
-                    400,
                 )
             options.append(opt.strip())
 
         if "correct_index" not in raw_q:
-            return (
-                None,
-                "BAD_REQUEST",
-                f"Câu hỏi #{idx} thiếu correct_index",
-                400,
-            )
+            return None, f"Câu hỏi #{idx} thiếu correct_index"
         correct_index, err = _parse_int(
             raw_q.get("correct_index"), f"questions[{idx}].correct_index"
         )
         if err or correct_index < 0 or correct_index >= len(options):
             return (
                 None,
-                "BAD_REQUEST",
                 f"Câu hỏi #{idx} có correct_index nằm ngoài phạm vi phương án",
-                400,
             )
 
         validated_questions.append(
@@ -128,6 +87,26 @@ def create_quiz(course_id: int, data: dict):
                 "correct_index": correct_index,
             }
         )
+    return validated_questions, None
+
+
+def create_quiz(course_id: int, data: dict):
+    """Tạo bài kiểm tra trắc nghiệm và danh sách câu hỏi trong 1 transaction."""
+    course = db.session.get(Course, course_id)
+    if not course:
+        return None, "NOT_FOUND", "Không tìm thấy khóa học", 404
+
+    title, err = _validate_quiz_title(data.get("title"))
+    if err:
+        return None, "BAD_REQUEST", err, 400
+
+    duration_minutes, err = _validate_quiz_duration(data.get("duration_minutes", 15))
+    if err:
+        return None, "BAD_REQUEST", err, 400
+
+    validated_questions, err = _validate_quiz_questions(data.get("questions"))
+    if err:
+        return None, "BAD_REQUEST", err, 400
 
     quiz = Quiz(
         course_id=course_id,
@@ -149,6 +128,77 @@ def create_quiz(course_id: int, data: dict):
 
     db.session.commit()
     return quiz.to_dict(include_answers=True), None, None, 201
+
+
+def update_quiz(quiz_id: int, data: dict, user):
+    """Cập nhật bài kiểm tra; khóa sửa câu hỏi nếu đã có học viên nộp bài."""
+    quiz = db.session.get(Quiz, quiz_id)
+    if not quiz:
+        return None, "NOT_FOUND", "Không tìm thấy bài kiểm tra", 404
+
+    if not can_manage_course(user, quiz.course_id):
+        return (
+            None,
+            "FORBIDDEN",
+            "Không có quyền chỉnh sửa bài kiểm tra này",
+            403,
+        )
+
+    if "title" in data:
+        title, err = _validate_quiz_title(data.get("title"))
+        if err:
+            return None, "BAD_REQUEST", err, 400
+        quiz.title = title
+
+    if "duration_minutes" in data:
+        duration_minutes, err = _validate_quiz_duration(data.get("duration_minutes"))
+        if err:
+            return None, "BAD_REQUEST", err, 400
+        quiz.duration_minutes = duration_minutes
+
+    if "questions" in data:
+        has_attempts = QuizAttempt.query.filter_by(quiz_id=quiz.id).first() is not None
+        if has_attempts:
+            db.session.rollback()
+            return (
+                None,
+                "CONFLICT",
+                "Không thể thay đổi câu hỏi vì đã có học viên nộp bài. Bạn chỉ có thể sửa tiêu đề hoặc thời lượng.",
+                409,
+            )
+        validated_questions, err = _validate_quiz_questions(data.get("questions"))
+        if err:
+            db.session.rollback()
+            return None, "BAD_REQUEST", err, 400
+        QuizQuestion.query.filter_by(quiz_id=quiz.id).delete(
+            synchronize_session=False
+        )
+        for q_data in validated_questions:
+            db.session.add(
+                QuizQuestion(
+                    quiz_id=quiz.id,
+                    question_text=q_data["question_text"],
+                    options_json=q_data["options"],
+                    correct_index=q_data["correct_index"],
+                )
+            )
+
+    db.session.commit()
+    return quiz.to_dict(include_answers=True), None, None, 200
+
+
+def delete_quiz(quiz_id: int, user):
+    """Xóa bài kiểm tra (chỉ Teacher phụ trách khóa / Admin)."""
+    quiz = db.session.get(Quiz, quiz_id)
+    if not quiz:
+        return None, "NOT_FOUND", "Không tìm thấy bài kiểm tra", 404
+
+    if not can_manage_course(user, quiz.course_id):
+        return None, "FORBIDDEN", "Không có quyền xóa bài kiểm tra này", 403
+
+    db.session.delete(quiz)
+    db.session.commit()
+    return {"message": "Đã xóa bài kiểm tra"}, None, None, 200
 
 
 def get_quiz_for_user(quiz_id: int, user):
@@ -286,3 +336,74 @@ def get_quiz_results(quiz_id: int, user):
         for attempt, full_name in rows
     ]
     return results, None, None, 200
+
+
+def get_quiz_attempt_detail(quiz_id: int, attempt_id: int, user):
+    """Xem chi tiết đúng/sai từng câu của 1 lượt làm bài (chống IDOR)."""
+    quiz = db.session.get(Quiz, quiz_id)
+    if not quiz:
+        return None, "NOT_FOUND", "Không tìm thấy bài kiểm tra", 404
+
+    attempt = QuizAttempt.query.filter_by(id=attempt_id, quiz_id=quiz_id).first()
+    if not attempt:
+        return None, "NOT_FOUND", "Không tìm thấy lượt làm bài", 404
+
+    if user.role == "learner":
+        if (
+            not is_enrolled_learner(user, quiz.course_id)
+            or attempt.user_id != user.id
+        ):
+            return (
+                None,
+                "FORBIDDEN",
+                "Bạn không có quyền xem chi tiết lượt làm bài này",
+                403,
+            )
+    else:
+        if not can_manage_course(user, quiz.course_id):
+            return (
+                None,
+                "FORBIDDEN",
+                "Bạn không có quyền xem chi tiết lượt làm bài này",
+                403,
+            )
+
+    student = db.session.get(User, attempt.user_id)
+    answer_map = {
+        int(a["question_id"]): int(a["selected_index"])
+        for a in (attempt.answers_json or [])
+        if isinstance(a, dict)
+        and "question_id" in a
+        and "selected_index" in a
+    }
+
+    detailed_questions = []
+    for q in quiz.questions:
+        selected = answer_map.get(q.id)
+        detailed_questions.append(
+            {
+                "id": q.id,
+                "question_text": q.question_text,
+                "options": list(q.options_json or []),
+                "selected_index": selected,
+                "correct_index": q.correct_index,
+                "is_correct": selected == q.correct_index,
+            }
+        )
+
+    return (
+        {
+            "attempt_id": attempt.id,
+            "quiz_id": quiz.id,
+            "quiz_title": quiz.title,
+            "user_id": attempt.user_id,
+            "student_name": student.full_name if student else f"User #{attempt.user_id}",
+            "score": attempt.score,
+            "max_score": attempt.max_score,
+            "submitted_at": format_iso_utc(attempt.submitted_at),
+            "questions": detailed_questions,
+        },
+        None,
+        None,
+        200,
+    )

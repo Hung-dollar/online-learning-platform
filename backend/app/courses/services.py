@@ -567,6 +567,65 @@ def review_enrollment(course_id, student_id, decision, user):
     return jsonify({"is_enrolled": decision == "approve"}), 200
 
 
+def leave_or_cancel_enrollment(course_id: int, user):
+    """Learner tự hủy yêu cầu chờ duyệt hoặc rời khỏi khóa học đã tham gia."""
+    if not db.session.get(Course, course_id):
+        return None, "NOT_FOUND", "Không tìm thấy khóa học", 404
+
+    removed_req = EnrollmentRequest.query.filter_by(
+        course_id=course_id, user_id=user.id
+    ).delete(synchronize_session=False)
+    removed_enr = Enrollment.query.filter_by(
+        course_id=course_id, user_id=user.id
+    ).delete(synchronize_session=False)
+
+    if not removed_req and not removed_enr:
+        db.session.rollback()
+        return (
+            None,
+            "NOT_FOUND",
+            "Bạn chưa đăng ký hoặc gửi yêu cầu cho khóa học này",
+            404,
+        )
+
+    db.session.commit()
+    msg = (
+        "Đã rời khỏi khóa học"
+        if removed_enr
+        else "Đã hủy yêu cầu tham gia khóa học"
+    )
+    return (
+        {"message": msg, "is_enrolled": False, "is_pending": False},
+        None,
+        None,
+        200,
+    )
+
+
+def remove_student_from_course(course_id: int, student_id: int, user):
+    """Teacher phụ trách / Admin gỡ học viên khỏi lớp học."""
+    if not db.session.get(Course, course_id):
+        return None, "NOT_FOUND", "Không tìm thấy khóa học", 404
+
+    if not can_manage_course(user, course_id):
+        return None, "FORBIDDEN", "Bạn không có quyền quản lý khóa học này", 403
+
+    removed = Enrollment.query.filter_by(
+        course_id=course_id, user_id=student_id
+    ).delete(synchronize_session=False)
+    if not removed:
+        db.session.rollback()
+        return None, "NOT_FOUND", "Học viên không nằm trong lớp học này", 404
+
+    db.session.commit()
+    return (
+        {"message": "Đã gỡ học viên khỏi lớp", "removed_user_id": student_id},
+        None,
+        None,
+        200,
+    )
+
+
 def get_user_dashboard(user) -> dict:
     """Tổng hợp dữ liệu dashboard trang cá nhân theo vai trò (1 request)."""
     if user.role == "learner":
