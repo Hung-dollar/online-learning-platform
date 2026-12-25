@@ -1,15 +1,23 @@
 """Auth REST API – Contract 2 (TV1 → TV4).
 
 Endpoints:
-    POST /api/auth/register   – Đăng ký (không cần CSRF)
-    POST /api/auth/login      – Đăng nhập (không cần CSRF)
-    POST /api/auth/logout     – Đăng xuất (cần CSRF + session)
-    GET  /api/auth/me         – Lấy thông tin user hiện tại
+    POST  /api/auth/register        – Đăng ký (không cần CSRF)
+    POST  /api/auth/login           – Đăng nhập (không cần CSRF)
+    POST  /api/auth/logout          – Đăng xuất (cần CSRF + session)
+    GET   /api/auth/me              – Lấy thông tin user hiện tại
+    PATCH /api/auth/me              – Cập nhật thông tin cá nhân (full_name)
+    POST  /api/auth/change-password – Đổi mật khẩu (xoay session + CSRF)
 """
 
 from flask import Blueprint, g, jsonify, request, session
 
-from app.auth.services import login_user, logout_user, register_user
+from app.auth.services import (
+    change_user_password,
+    login_user,
+    logout_user,
+    register_user,
+    update_user_profile,
+)
 from app.core.security import login_required
 
 auth_bp = Blueprint("auth", __name__)
@@ -126,3 +134,88 @@ def logout():
 def me():
     csrf_token = session.get("csrf_token")
     return jsonify({"user": g.current_user.to_dict(), "csrf_token": csrf_token}), 200
+
+
+# ---- PATCH /api/auth/me -----------------------------------------------------
+
+@auth_bp.route("/me", methods=["PATCH"])
+@login_required
+def update_me():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return (
+            jsonify(
+                {
+                    "error": {
+                        "code": "BAD_REQUEST",
+                        "message": "Body JSON là bắt buộc",
+                        "details": {},
+                    }
+                }
+            ),
+            400,
+        )
+
+    user, error = update_user_profile(g.current_user, data.get("full_name"))
+    if error:
+        return (
+            jsonify(
+                {"error": {"code": "BAD_REQUEST", "message": error, "details": {}}}
+            ),
+            400,
+        )
+
+    return jsonify({"user": user.to_dict()}), 200
+
+
+# ---- POST /api/auth/change-password -----------------------------------------
+
+@auth_bp.route("/change-password", methods=["POST"])
+@login_required
+def change_password():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return (
+            jsonify(
+                {
+                    "error": {
+                        "code": "BAD_REQUEST",
+                        "message": "Body JSON là bắt buộc",
+                        "details": {},
+                    }
+                }
+            ),
+            400,
+        )
+
+    current_password = data.get("current_password")
+    new_password = data.get("new_password")
+    if not current_password or not new_password:
+        return (
+            jsonify(
+                {
+                    "error": {
+                        "code": "BAD_REQUEST",
+                        "message": "Thiếu trường bắt buộc: current_password, new_password",
+                        "details": {},
+                    }
+                }
+            ),
+            400,
+        )
+
+    csrf_token, error = change_user_password(
+        g.current_user, current_password, new_password
+    )
+    if error:
+        return (
+            jsonify(
+                {"error": {"code": "BAD_REQUEST", "message": error, "details": {}}}
+            ),
+            400,
+        )
+
+    return (
+        jsonify({"message": "Đổi mật khẩu thành công", "csrf_token": csrf_token}),
+        200,
+    )

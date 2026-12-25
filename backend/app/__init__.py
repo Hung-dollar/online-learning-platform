@@ -54,6 +54,7 @@ def create_app():
         from app.courses.models import Course  # noqa: F401
         from app.courses.models import CourseTeacher  # noqa: F401
         from app.courses.models import Enrollment  # noqa: F401
+        from app.courses.models import EnrollmentRequest  # noqa: F401
         from app.lectures.models import Lecture  # noqa: F401
         from app.quizzes.models import Quiz, QuizAttempt, QuizQuestion  # noqa: F401
         from app.discussions.discussion_models import Discussion, DiscussionReply  # noqa: F401
@@ -72,6 +73,20 @@ def create_app():
     def csrf_protect():
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
             if request.path not in CSRF_EXEMPT:
+                # Trả 401 trước 403 CSRF khi hết hạn phiên để FE tự redirect /login
+                if not session.get("user_id"):
+                    return (
+                        jsonify(
+                            {
+                                "error": {
+                                    "code": "UNAUTHORIZED",
+                                    "message": "Chưa đăng nhập",
+                                    "details": {},
+                                }
+                            }
+                        ),
+                        401,
+                    )
                 token = request.headers.get("X-CSRF-Token", "")
                 session_token = session.get("csrf_token", "")
                 if not token or not session_token or not hmac.compare_digest(
