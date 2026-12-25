@@ -164,6 +164,7 @@ def compute_courses_progress_map(
         .join(Quiz, Quiz.id == QuizAttempt.quiz_id)
         .filter(
             QuizAttempt.user_id == user_id,
+            QuizAttempt.status == "submitted",
             Quiz.course_id.in_(course_ids),
         )
         .group_by(Quiz.course_id)
@@ -325,7 +326,10 @@ def _build_course_students(
                 avg_expr,
             )
             .join(Quiz, Quiz.id == QuizAttempt.quiz_id)
-            .filter(Quiz.course_id == course_id)
+            .filter(
+                Quiz.course_id == course_id,
+                QuizAttempt.status == "submitted",
+            )
             .group_by(QuizAttempt.user_id)
             .all()
         )
@@ -440,7 +444,10 @@ def get_course_detail(course_id: int, user):
             db.session.query(
                 QuizAttempt.quiz_id, func.count(QuizAttempt.id)
             )
-            .filter(QuizAttempt.quiz_id.in_(quiz_ids))
+            .filter(
+                QuizAttempt.quiz_id.in_(quiz_ids),
+                QuizAttempt.status == "submitted",
+            )
             .group_by(QuizAttempt.quiz_id)
             .all()
         )
@@ -463,6 +470,7 @@ def get_course_detail(course_id: int, user):
                 db.session.query(func.count(func.distinct(QuizAttempt.quiz_id)))
                 .filter(
                     QuizAttempt.user_id == user.id,
+                    QuizAttempt.status == "submitted",
                     QuizAttempt.quiz_id.in_(quiz_ids),
                 )
                 .scalar()
@@ -692,14 +700,20 @@ def get_user_dashboard(user) -> dict:
         )
         total_attempts, avg_pct = (
             db.session.query(func.count(QuizAttempt.id), avg_expr)
-            .filter(QuizAttempt.user_id == user.id)
+            .filter(
+                QuizAttempt.user_id == user.id,
+                QuizAttempt.status == "submitted",
+            )
             .first()
         )
         recent_rows = (
             db.session.query(QuizAttempt, Quiz.title, Quiz.course_id, Course.title)
             .join(Quiz, Quiz.id == QuizAttempt.quiz_id)
             .join(Course, Course.id == Quiz.course_id)
-            .filter(QuizAttempt.user_id == user.id)
+            .filter(
+                QuizAttempt.user_id == user.id,
+                QuizAttempt.status == "submitted",
+            )
             .order_by(QuizAttempt.submitted_at.desc(), QuizAttempt.id.desc())
             .limit(5)
             .all()
@@ -817,7 +831,12 @@ def get_user_dashboard(user) -> dict:
     )
     total_courses = int(db.session.query(func.count(Course.id)).scalar() or 0)
     total_enrollments = int(db.session.query(func.count(Enrollment.user_id)).scalar() or 0)
-    total_attempts = int(db.session.query(func.count(QuizAttempt.id)).scalar() or 0)
+    total_attempts = int(
+        db.session.query(func.count(QuizAttempt.id))
+        .filter(QuizAttempt.status == "submitted")
+        .scalar()
+        or 0
+    )
     recent_logs = [
         log.to_dict()
         for log in AuditLog.query.order_by(

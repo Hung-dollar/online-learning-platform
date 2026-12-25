@@ -1,5 +1,7 @@
 """Quizzes business logic, answer hiding & server-side grading – Contract 1 & 3 (TV2)."""
 
+from datetime import datetime, timedelta, timezone
+
 from app.auth.models import User
 from app.core.database import db
 from app.courses.models import Course
@@ -10,6 +12,14 @@ from app.courses.services import (
     is_enrolled_learner,
 )
 from app.quizzes.models import Quiz, QuizAttempt, QuizQuestion
+
+QUIZ_GRACE_SECONDS = 30
+
+
+def _ensure_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 def _parse_int(value, field_name: str):
@@ -157,7 +167,12 @@ def update_quiz(quiz_id: int, data: dict, user):
         quiz.duration_minutes = duration_minutes
 
     if "questions" in data:
-        has_attempts = QuizAttempt.query.filter_by(quiz_id=quiz.id).first() is not None
+        has_attempts = (
+            QuizAttempt.query.filter_by(
+                quiz_id=quiz.id, status="submitted"
+            ).first()
+            is not None
+        )
         if has_attempts:
             db.session.rollback()
             return (
@@ -219,8 +234,81 @@ def get_quiz_for_user(quiz_id: int, user):
     return quiz.to_dict(include_answers=can_manage), None, None, 200
 
 
+def start_quiz_attempt(quiz_id: int, user):
+    """Khởi tạo hoặc khôi phục phiên làm bài có đồng hồ tính giờ phía server."""
+    quiz = db.session.get(Quiz, quiz_id)
+    if not quiz:
+        return None, "NOT_FOUND", "Không tìm thấy bài kiểm tra", 404
+
+    if not is_enrolled_learner(user, quiz.course_id):
+        return None, "FORBIDDEN", "Bạn chưa đăng ký khóa học này", 403
+
+    now = datetime.now(timezone.utc)
+    duration = timedelta(minutes=quiz.duration_minutes)
+    grace = timedelta(seconds=QUIZ_GRACE_SECONDS)
+
+    active = (
+        QuizAttempt.query.filter_by(
+            quiz_id=quiz.id, user_id=user.id, status="in_progress"
+        )
+        .order_by(QuizAttempt.id.desc())
+        .first()
+    )
+    if active and active.started_at is not None:
+        started_utc = _ensure_utc(active.started_at)
+        expires_at = started_utc + duration
+        if now < expires_at + grace:
+            remaining = max(0, int((expires_at - now).total_seconds()))
+            return (
+                {
+                    "attempt_id": active.id,
+                    "quiz_id": quiz.id,
+                    "started_at": format_iso_utc(started_utc),
+                    "expires_at": format_iso_utc(expires_at),
+                    "remaining_seconds": remaining,
+                    "status": "in_progress",
+                },
+                None,
+                None,
+                200,
+            )
+        # Phiên cũ đã quá hạn cả thời gian bù trễ -> đóng lại thành submitted 0 điểm
+        active.status = "submitted"
+        active.score = 0.0
+        active.submitted_at = expires_at
+        db.session.flush()
+
+    expires_at = now + duration
+    attempt = QuizAttempt(
+        quiz_id=quiz.id,
+        user_id=user.id,
+        answers_json=[],
+        score=0.0,
+        max_score=float(len(quiz.questions)),
+        started_at=now,
+        submitted_at=now,
+        status="in_progress",
+    )
+    db.session.add(attempt)
+    db.session.commit()
+
+    return (
+        {
+            "attempt_id": attempt.id,
+            "quiz_id": quiz.id,
+            "started_at": format_iso_utc(now),
+            "expires_at": format_iso_utc(expires_at),
+            "remaining_seconds": int(duration.total_seconds()),
+            "status": "in_progress",
+        },
+        None,
+        None,
+        201,
+    )
+
+
 def submit_quiz_attempt(quiz_id: int, data: dict, user):
-    """Nộp bài và chấm điểm tự động phía server (khử trùng lặp question_id)."""
+    """Nộp bài và chấm điểm tự động phía server (khử trùng lặp & kiểm tra hạn nộp)."""
     quiz = db.session.get(Quiz, quiz_id)
     if not quiz:
         return None, "NOT_FOUND", "Không tìm thấy bài kiểm tra", 404
@@ -236,6 +324,54 @@ def submit_quiz_attempt(quiz_id: int, data: dict, user):
             "Trường answers là bắt buộc và phải là danh sách",
             400,
         )
+
+    attempt = None
+    if "attempt_id" in data and data.get("attempt_id") is not None:
+        aid, a_err = _parse_int(data.get("attempt_id"), "attempt_id")
+        if a_err:
+            return None, "BAD_REQUEST", a_err, 400
+        attempt = QuizAttempt.query.filter_by(id=aid, quiz_id=quiz.id).first()
+        if not attempt:
+            return None, "NOT_FOUND", "Không tìm thấy lượt làm bài", 404
+        if attempt.user_id != user.id:
+            return (
+                None,
+                "FORBIDDEN",
+                "Bạn không có quyền nộp lượt làm bài này",
+                403,
+            )
+        if attempt.status != "in_progress":
+            return (
+                None,
+                "ALREADY_SUBMITTED",
+                "Lượt làm bài này đã được nộp trước đó",
+                409,
+            )
+    else:
+        attempt = (
+            QuizAttempt.query.filter_by(
+                quiz_id=quiz.id, user_id=user.id, status="in_progress"
+            )
+            .order_by(QuizAttempt.id.desc())
+            .first()
+        )
+
+    now = datetime.now(timezone.utc)
+    if attempt is not None and attempt.started_at is not None:
+        expires_at = _ensure_utc(attempt.started_at) + timedelta(
+            minutes=quiz.duration_minutes
+        )
+        if now > expires_at + timedelta(seconds=QUIZ_GRACE_SECONDS):
+            attempt.status = "submitted"
+            attempt.score = 0.0
+            attempt.submitted_at = expires_at
+            db.session.commit()
+            return (
+                None,
+                "TIME_EXPIRED",
+                "Đã quá thời gian làm bài kiểm tra",
+                409,
+            )
 
     question_by_id = {q.id: q for q in quiz.questions}
     answer_map: dict[int, int] = {}
@@ -275,14 +411,25 @@ def submit_quiz_attempt(quiz_id: int, data: dict, user):
         for qid, sel in answer_map.items()
     ]
 
-    attempt = QuizAttempt(
-        quiz_id=quiz.id,
-        user_id=user.id,
-        answers_json=normalized_answers,
-        score=score,
-        max_score=max_score,
-    )
-    db.session.add(attempt)
+    if attempt is None:
+        attempt = QuizAttempt(
+            quiz_id=quiz.id,
+            user_id=user.id,
+            answers_json=normalized_answers,
+            score=score,
+            max_score=max_score,
+            started_at=now,
+            submitted_at=now,
+            status="submitted",
+        )
+        db.session.add(attempt)
+    else:
+        attempt.answers_json = normalized_answers
+        attempt.score = score
+        attempt.max_score = max_score
+        attempt.submitted_at = now
+        attempt.status = "submitted"
+
     db.session.commit()
 
     return (
@@ -315,7 +462,10 @@ def get_quiz_results(quiz_id: int, user):
     query = (
         db.session.query(QuizAttempt, User.full_name)
         .join(User, User.id == QuizAttempt.user_id)
-        .filter(QuizAttempt.quiz_id == quiz_id)
+        .filter(
+            QuizAttempt.quiz_id == quiz_id,
+            QuizAttempt.status == "submitted",
+        )
     )
     if user.role == "learner":
         query = query.filter(QuizAttempt.user_id == user.id)
@@ -367,6 +517,14 @@ def get_quiz_attempt_detail(quiz_id: int, attempt_id: int, user):
                 "Bạn không có quyền xem chi tiết lượt làm bài này",
                 403,
             )
+
+    if attempt.status != "submitted":
+        return (
+            None,
+            "CONFLICT",
+            "Lượt làm bài chưa được nộp nên chưa thể xem đáp án",
+            409,
+        )
 
     student = db.session.get(User, attempt.user_id)
     answer_map = {

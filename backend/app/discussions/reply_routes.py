@@ -1,6 +1,6 @@
 from functools import partial
 
-from flask import Blueprint, g
+from flask import Blueprint, abort, g
 
 from app.core.database import db
 from app.core.course_access import course_member
@@ -32,3 +32,18 @@ def reply(course_id, topic):
     db.session.add(post)
     db.session.commit()
     return serialize_post(post), 201
+
+
+@replies.delete("/discussions/<int:discussion_id>/replies/<int:reply_id>")
+@topic_member
+def delete_reply(course_id, topic, reply_id):
+    post = DiscussionReply.query.filter_by(
+        id=reply_id, discussion_id=topic.id
+    ).first()
+    if not post:
+        abort(404, description="Không tìm thấy bình luận.")
+    if post.author_id != g.current_user.id and g.current_user.role != "teacher":
+        abort(403, description="Bạn không có quyền xóa bình luận này.")
+    db.session.delete(post)
+    db.session.commit()
+    return {"message": "Đã xóa bình luận"}, 200

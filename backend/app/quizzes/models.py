@@ -107,6 +107,8 @@ class QuizAttempt(db.Model):
     answers_json = db.Column(db.JSON, nullable=False)
     score = db.Column(db.Float, nullable=False)
     max_score = db.Column(db.Float, nullable=False)
+    started_at = db.Column(db.DateTime, nullable=True)
+    status = db.Column(db.String(20), nullable=False, default="submitted")
     submitted_at = db.Column(
         db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
     )

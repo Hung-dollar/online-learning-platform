@@ -5,6 +5,7 @@ Endpoints:
     GET    /api/quizzes/<id>                      – Lấy đề thi (ẩn correct_index với Learner)
     PUT    /api/quizzes/<id>                      – Sửa bài kiểm tra (Teacher phụ trách / Admin)
     DELETE /api/quizzes/<id>                      – Xóa bài kiểm tra (Teacher phụ trách / Admin)
+    POST   /api/quizzes/<id>/start                – Bắt đầu / khôi phục phiên thi (server timer)
     POST   /api/quizzes/<id>/attempts             – Nộp bài & chấm điểm tự động (Learner)
     GET    /api/quizzes/<id>/attempts/<attemptId> – Xem chi tiết đúng/sai lượt làm bài
     GET    /api/quizzes/<id>/results              – Xem lịch sử/kết quả làm bài
@@ -20,6 +21,7 @@ from app.quizzes.services import (
     get_quiz_attempt_detail,
     get_quiz_for_user,
     get_quiz_results,
+    start_quiz_attempt,
     submit_quiz_attempt,
     update_quiz,
 )
@@ -88,6 +90,18 @@ def attempt_detail(quiz_id, attempt_id):
     if err_code:
         return error_response(err_code, err_msg, status)
     return jsonify({"attempt": payload}), status
+
+
+@quizzes_bp.route("/quizzes/<int:quiz_id>/start", methods=["POST"])
+@login_required
+@require_role("learner")
+def begin_quiz(quiz_id):
+    result, err_code, err_msg, status = start_quiz_attempt(
+        quiz_id, g.current_user
+    )
+    if err_code:
+        return error_response(err_code, err_msg, status)
+    return jsonify(result), status
 
 
 @quizzes_bp.route("/quizzes/<int:quiz_id>/attempts", methods=["POST"])
