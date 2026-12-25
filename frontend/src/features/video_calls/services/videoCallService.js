@@ -21,4 +21,10 @@ export const videoCallService = {
     const { data } = await httpClient.post(`/courses/${courseId}/video-calls/token`, {});
     return data;
   },
+
+  async getHistory(courseId) {
+    if (USE_MOCK_INTERACTIVE) return { sessions: [] };
+    const { data } = await httpClient.get(`/courses/${courseId}/video-calls/history`);
+    return { sessions: data.sessions || [] };
+  },
 };

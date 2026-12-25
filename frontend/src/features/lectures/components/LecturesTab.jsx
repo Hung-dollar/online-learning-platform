@@ -1,4 +1,4 @@
-import { BookOpen, Edit3, FileText, Lock, PlayCircle, Plus, Trash2 } from 'lucide-react';
+import { BookOpen, CheckCircle2, Edit3, FileText, Lock, PlayCircle, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import { EmptyState } from '../../../shared/ui/EmptyState';
@@ -14,6 +14,7 @@ export function LecturesTab({
   isCourseTeacher,
   isEnrolled,
   userRole,
+  initialLectureId = null,
   onLecturesChanged,
   onEnrollRequest,
 }) {
@@ -22,11 +23,14 @@ export function LecturesTab({
     (a, b) => (a.order_index || 0) - (b.order_index || 0),
   );
 
-  const [selectedId, setSelectedId] = useState(sortedLectures[0]?.id || null);
+  const [selectedId, setSelectedId] = useState(
+    initialLectureId ? Number(initialLectureId) : sortedLectures[0]?.id || null,
+  );
   const [formOpen, setFormOpen] = useState(false);
   const [editingLecture, setEditingLecture] = useState(null);
   const [deletingLecture, setDeletingLecture] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [togglingComplete, setTogglingComplete] = useState(false);
 
   const effectiveSelectedId = sortedLectures.some((l) => l.id === selectedId)
     ? selectedId
@@ -100,6 +104,26 @@ export function LecturesTab({
       toast.error(err.message || 'Không thể xóa bài giảng');
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleToggleComplete = async (lecture) => {
+    setTogglingComplete(true);
+    try {
+      if (lecture.is_completed) {
+        await lectureService.uncompleteLecture(lecture.id);
+        toast.info('Đã bỏ đánh dấu hoàn thành bài giảng');
+      } else {
+        const res = await lectureService.completeLecture(lecture.id);
+        toast.success(
+          `Hoàn thành bài giảng! Tiến độ khóa học: ${res.progress?.progress_percent ?? 0}%`,
+        );
+      }
+      await onLecturesChanged?.();
+    } catch (err) {
+      toast.error(err.message || 'Không thể cập nhật tiến độ');
+    } finally {
+      setTogglingComplete(false);
     }
   };
 
@@ -201,6 +225,11 @@ export function LecturesTab({
                             <FileText className="h-3.5 w-3.5 text-emerald-700" /> Bài viết
                           </>
                         )}
+                        {userRole === 'learner' && isEnrolled && lecture.is_completed ? (
+                          <span className="ml-1 inline-flex items-center gap-0.5 font-medium text-emerald-700">
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Xong
+                          </span>
+                        ) : null}
                       </span>
                     </div>
                   </div>
@@ -236,7 +265,12 @@ export function LecturesTab({
           </div>
 
           <div className="lg:col-span-8 xl:col-span-9">
-            <LectureViewer lecture={selectedLecture} />
+            <LectureViewer
+              lecture={selectedLecture}
+              canToggleComplete={userRole === 'learner' && isEnrolled}
+              togglingComplete={togglingComplete}
+              onToggleComplete={handleToggleComplete}
+            />
           </div>
         </div>
       )}

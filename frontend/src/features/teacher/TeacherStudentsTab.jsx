@@ -1,8 +1,11 @@
-import { BookOpen, ClipboardCheck, Users, Video } from 'lucide-react';
+import { BookOpen, ClipboardCheck, UserMinus, Users, Video } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
 import { ErrorAlert } from '../../shared/ui/ErrorAlert';
+import { Modal } from '../../shared/ui/Modal';
+import { useToast } from '../../shared/ui/toastContext';
 import { formatDateTime } from '../../shared/utils/formatters';
+import { courseService } from '../courses/services/courseService';
 import { quizService } from '../quizzes/services/quizService';
 
 function StatCard({ icon: Icon, label, value }) {
@@ -19,10 +22,35 @@ function StatCard({ icon: Icon, label, value }) {
   );
 }
 
-export function TeacherStudentsTab({ students = [], lectures = [], quizzes = [], onOpenVideo }) {
+export function TeacherStudentsTab({
+  courseId,
+  students = [],
+  lectures = [],
+  quizzes = [],
+  onOpenVideo,
+  onStudentsChanged,
+}) {
+  const toast = useToast();
   const [resultsByQuiz, setResultsByQuiz] = useState({});
   const [error, setError] = useState(null);
+  const [removingStudent, setRemovingStudent] = useState(null);
+  const [removing, setRemoving] = useState(false);
   const quizKey = quizzes.map((q) => q.id).join(',');
+
+  const handleConfirmRemove = async () => {
+    if (!removingStudent || !courseId) return;
+    setRemoving(true);
+    try {
+      await courseService.removeStudent(courseId, removingStudent.id);
+      toast.success(`Đã gỡ học viên "${removingStudent.full_name}" khỏi lớp`);
+      setRemovingStudent(null);
+      await onStudentsChanged?.();
+    } catch (err) {
+      toast.error(err.message || 'Không thể gỡ học viên khỏi lớp');
+    } finally {
+      setRemoving(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -101,23 +129,41 @@ export function TeacherStudentsTab({ students = [], lectures = [], quizzes = [],
                   <th className="px-4 py-3">Họ và tên</th>
                   <th className="px-4 py-3">Email</th>
                   <th className="px-4 py-3">Ngày ghi danh</th>
+                  <th className="px-4 py-3">Tiến độ khóa học</th>
                   <th className="px-4 py-3">Tiến độ kiểm tra</th>
                   {quizzes.map((q) => (
                     <th key={q.id} className="px-4 py-3 normal-case">
                       {q.title}
                     </th>
                   ))}
+                  {courseId ? <th className="px-4 py-3 text-right">Thao tác</th> : null}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 bg-white">
                 {students.map((st) => {
                   const done = Object.keys(progress[st.id] || {}).length;
                   const pct = quizzes.length ? Math.round((done / quizzes.length) * 100) : 0;
+                  const overallPct = st.progress_percent ?? pct;
+                  const doneLecs = st.completed_lectures ?? 0;
+                  const totalLecs = st.total_lectures ?? lectures.length;
                   return (
                     <tr key={st.id} className="hover:bg-slate-50">
                       <td className="px-4 py-3 font-medium text-slate-950">{st.full_name}</td>
                       <td className="px-4 py-3 text-slate-700">{st.email || '—'}</td>
                       <td className="px-4 py-3 text-slate-700">{formatDateTime(st.enrolled_at)}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <div className="h-2 w-20 overflow-hidden rounded bg-slate-200">
+                            <div
+                              className={`h-full ${overallPct === 100 ? 'bg-emerald-600' : 'bg-blue-700'}`}
+                              style={{ width: `${overallPct}%` }}
+                            />
+                          </div>
+                          <span className="text-xs font-medium text-slate-700">
+                            {overallPct}% ({doneLecs}/{totalLecs} bài)
+                          </span>
+                        </div>
+                      </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           <div className="h-2 w-24 overflow-hidden rounded bg-slate-200">
@@ -136,6 +182,17 @@ export function TeacherStudentsTab({ students = [], lectures = [], quizzes = [],
                           </td>
                         );
                       })}
+                      {courseId ? (
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setRemovingStudent(st)}
+                            className="inline-flex items-center gap-1 rounded border border-rose-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
+                          >
+                            <UserMinus className="h-3.5 w-3.5" /> Gỡ
+                          </button>
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })}
@@ -144,6 +201,36 @@ export function TeacherStudentsTab({ students = [], lectures = [], quizzes = [],
           </div>
         )}
       </div>
+
+      <Modal
+        isOpen={Boolean(removingStudent)}
+        onClose={() => setRemovingStudent(null)}
+        title="Xác nhận gỡ học viên"
+        maxWidth="max-w-md"
+      >
+        <p className="text-sm text-slate-700">
+          Bạn có chắc muốn gỡ học viên{' '}
+          <span className="font-semibold text-slate-950">{removingStudent?.full_name}</span> khỏi
+          khóa học này?
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setRemovingStudent(null)}
+            className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
+          >
+            Hủy
+          </button>
+          <button
+            type="button"
+            disabled={removing}
+            onClick={handleConfirmRemove}
+            className="rounded-md bg-rose-700 px-4 py-2 text-sm font-medium text-white hover:bg-rose-800 disabled:opacity-60"
+          >
+            {removing ? 'Đang gỡ...' : 'Gỡ khỏi lớp'}
+          </button>
+        </div>
+      </Modal>
     </div>
   );
 }

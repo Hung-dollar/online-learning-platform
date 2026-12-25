@@ -34,6 +34,16 @@ export const adminService = {
     return data;
   },
 
+  async updateCourse(courseId, payload) {
+    const { data } = await httpClient.put(`/admin/courses/${courseId}`, payload);
+    return data;
+  },
+
+  async deleteCourse(courseId) {
+    const { data } = await httpClient.delete(`/admin/courses/${courseId}`);
+    return data;
+  },
+
   async updateUserRole(userId, role) {
     if (USE_MOCK_AUTH) {
       return mockApi.updateUserRole(userId, role);

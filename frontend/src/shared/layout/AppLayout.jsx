@@ -4,6 +4,7 @@ import {
   LogOut,
   RotateCcw,
   ShieldCheck,
+  UserCircle,
 } from 'lucide-react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 
@@ -46,6 +47,11 @@ export function AppLayout() {
       to: '/courses',
       label: user?.role === 'teacher' ? 'Khóa học giảng dạy' : 'Khóa học',
       icon: BookOpen,
+    },
+    {
+      to: '/profile',
+      label: 'Trang cá nhân',
+      icon: UserCircle,
     },
   ];
 
@@ -109,10 +115,10 @@ export function AppLayout() {
 
             {user ? (
               <div className="flex items-center gap-3 border-l border-slate-300 pl-3">
-                <div className="hidden text-right sm:block">
+                <NavLink to="/profile" className="hidden text-right transition-opacity hover:opacity-80 sm:block">
                   <p className="text-sm font-semibold text-slate-950">{user.full_name}</p>
                   <p className="text-xs text-slate-600">{user.email}</p>
-                </div>
+                </NavLink>
                 <Badge variant={getRoleBadgeVariant(user.role)}>
                   {getRoleLabel(user.role)}
                 </Badge>

@@ -1,9 +1,14 @@
-import { ExternalLink, FileText, PlayCircle } from 'lucide-react';
+import { CheckCircle2, Circle, ExternalLink, FileText, PlayCircle } from 'lucide-react';
 
 import { Badge } from '../../../shared/ui/Badge';
 import { getYouTubeEmbedUrl, isDirectVideoUrl } from '../../../shared/utils/formatters';
 
-export function LectureViewer({ lecture }) {
+export function LectureViewer({
+  lecture,
+  canToggleComplete = false,
+  togglingComplete = false,
+  onToggleComplete,
+}) {
   if (!lecture) {
     return (
       <div className="flex min-h-[320px] flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-slate-600">
@@ -78,6 +83,33 @@ export function LectureViewer({ lecture }) {
       ) : (
         <p className="text-sm italic text-slate-600">Bài giảng này chưa có nội dung văn bản kèm theo.</p>
       )}
+
+      {canToggleComplete && onToggleComplete ? (
+        <div className="mt-6 flex justify-end border-t border-slate-200 pt-4">
+          <button
+            type="button"
+            disabled={togglingComplete}
+            onClick={() => onToggleComplete(lecture)}
+            className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors disabled:opacity-60 ${
+              lecture.is_completed
+                ? 'border border-emerald-400 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                : 'bg-blue-700 text-white hover:bg-blue-800'
+            }`}
+          >
+            {lecture.is_completed ? (
+              <>
+                <CheckCircle2 className="h-4 w-4" />
+                {togglingComplete ? 'Đang cập nhật...' : 'Đã hoàn thành (bỏ đánh dấu)'}
+              </>
+            ) : (
+              <>
+                <Circle className="h-4 w-4" />
+                {togglingComplete ? 'Đang lưu...' : 'Đánh dấu đã hoàn thành'}
+              </>
+            )}
+          </button>
+        </div>
+      ) : null}
     </article>
   );
 }

@@ -41,4 +41,14 @@ export const courseService = {
     const { data } = await httpClient.post(`/courses/${courseId}/enroll`, {});
     return data;
   },
+
+  async leaveCourse(courseId) {
+    const { data } = await httpClient.delete(`/courses/${courseId}/enroll`);
+    return data;
+  },
+
+  async removeStudent(courseId, studentId) {
+    const { data } = await httpClient.delete(`/courses/${courseId}/students/${studentId}`);
+    return data;
+  },
 };

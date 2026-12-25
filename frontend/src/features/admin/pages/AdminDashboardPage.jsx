@@ -1,16 +1,19 @@
-import { BookPlus, History, ShieldCheck, Users } from 'lucide-react';
+import { BookOpen, BookPlus, History, ShieldCheck, Users } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 
 import { ErrorAlert } from '../../../shared/ui/ErrorAlert';
 import { Spinner } from '../../../shared/ui/Spinner';
 import { Tabs } from '../../../shared/ui/Tabs';
+import { courseService } from '../../courses/services/courseService';
 import { AdminCourseForm } from '../components/AdminCourseForm';
+import { AdminCoursesPanel } from '../components/AdminCoursesPanel';
 import { AdminLogsPanel } from '../components/AdminLogsPanel';
 import { AdminUsersPanel } from '../components/AdminUsersPanel';
 import { adminService } from '../services/adminService';
 
 const TABS = [
   { id: 'create-course', label: 'Tạo khóa học mới', icon: BookPlus },
+  { id: 'courses', label: 'Quản lý khóa học', icon: BookOpen },
   { id: 'users', label: 'Quản lý tài khoản & Quyền', icon: Users },
   { id: 'logs', label: 'Nhật ký hệ thống', icon: History },
 ];
@@ -18,6 +21,7 @@ const TABS = [
 export function AdminDashboardPage() {
   const [activeTab, setActiveTab] = useState('create-course');
   const [users, setUsers] = useState([]);
+  const [courses, setCourses] = useState([]);
   const [usersUnsupported, setUsersUnsupported] = useState(false);
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -27,13 +31,15 @@ export function AdminDashboardPage() {
   const loadData = useCallback(async () => {
     setError(null);
     try {
-      const [usersRes, logsRes] = await Promise.all([
+      const [usersRes, logsRes, coursesRes] = await Promise.all([
         adminService.listUsers(),
         adminService.getAuditLogs(),
+        courseService.getCourses(),
       ]);
       setUsers(usersRes.users || []);
       setUsersUnsupported(Boolean(usersRes.unsupported));
       setLogs(logsRes.logs || []);
+      setCourses(coursesRes.courses || []);
     } catch (err) {
       setError(err);
     } finally {
@@ -43,12 +49,17 @@ export function AdminDashboardPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([adminService.listUsers(), adminService.getAuditLogs()])
-      .then(([usersRes, logsRes]) => {
+    Promise.all([
+      adminService.listUsers(),
+      adminService.getAuditLogs(),
+      courseService.getCourses(),
+    ])
+      .then(([usersRes, logsRes, coursesRes]) => {
         if (!active) return;
         setUsers(usersRes.users || []);
         setUsersUnsupported(Boolean(usersRes.unsupported));
         setLogs(logsRes.logs || []);
+        setCourses(coursesRes.courses || []);
         setError(null);
       })
       .catch((err) => {
@@ -131,8 +142,12 @@ export function AdminDashboardPage() {
           <AdminCourseForm
             users={users}
             usersUnsupported={usersUnsupported}
-            onCourseCreated={refreshLogs}
+            onCourseCreated={loadData}
           />
+        ) : null}
+
+        {activeTab === 'courses' ? (
+          <AdminCoursesPanel courses={courses} users={users} onChanged={loadData} />
         ) : null}
 
         {activeTab === 'users' ? (

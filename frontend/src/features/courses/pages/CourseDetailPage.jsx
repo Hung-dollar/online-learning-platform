@@ -12,6 +12,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 
 import { Badge } from '../../../shared/ui/Badge';
 import { ErrorAlert } from '../../../shared/ui/ErrorAlert';
+import { Modal } from '../../../shared/ui/Modal';
 import { Spinner } from '../../../shared/ui/Spinner';
 import { Tabs } from '../../../shared/ui/Tabs';
 import { useToast } from '../../../shared/ui/toastContext';
@@ -41,10 +42,13 @@ export function CourseDetailPage() {
   const [loading, setLoading] = useState(true);
   const [reviewing, setReviewing] = useState(false);
   const [enrolling, setEnrolling] = useState(false);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState(null);
 
   // Đồng bộ tab với URL (?tab=...) để nút Back/Forward và link chia sẻ hoạt động đúng.
   const tabParam = searchParams.get('tab');
+  const initialLectureId = searchParams.get('lecture');
   const activeTab = TAB_IDS.includes(tabParam) ? tabParam : 'lectures';
 
   const loadCourseDetail = useCallback(async () => {
@@ -107,6 +111,20 @@ export function CourseDetailPage() {
     } finally {
       await loadCourseDetail();
       setReviewing(false);
+    }
+  };
+
+  const handleLeaveCourse = async () => {
+    setLeaving(true);
+    try {
+      const res = await courseService.leaveCourse(courseId);
+      toast.info(res.message || 'Đã cập nhật trạng thái tham gia');
+      setLeaveOpen(false);
+      await loadCourseDetail();
+    } catch (err) {
+      toast.error(err.message || 'Không thể hủy tham gia khóa học');
+    } finally {
+      setLeaving(false);
     }
   };
 
@@ -189,16 +207,61 @@ export function CourseDetailPage() {
           </div>
 
           {user?.role === 'learner' && !isEnrolled ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={course.is_pending || enrolling}
+                onClick={handleEnroll}
+                className="rounded-md bg-blue-700 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
+              >
+                {course.is_pending ? 'Chờ giáo viên duyệt' : enrolling ? 'Đang gửi...' : 'Xin vào lớp'}
+              </button>
+              {course.is_pending ? (
+                <button
+                  type="button"
+                  onClick={() => setLeaveOpen(true)}
+                  className="rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+                >
+                  Hủy yêu cầu
+                </button>
+              ) : null}
+            </div>
+          ) : user?.role === 'learner' && isEnrolled ? (
             <button
               type="button"
-              disabled={course.is_pending || enrolling}
-              onClick={handleEnroll}
-              className="shrink-0 rounded-md bg-blue-700 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
+              onClick={() => setLeaveOpen(true)}
+              className="shrink-0 rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
             >
-              {course.is_pending ? 'Chờ giáo viên duyệt' : enrolling ? 'Đang gửi...' : 'Xin vào lớp'}
+              Rời khóa học
             </button>
           ) : null}
         </div>
+
+        {user?.role === 'learner' && isEnrolled && course.progress ? (
+          <div className="mt-4 border-t border-slate-200 pt-4">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+              <span>
+                Tiến độ khóa học: bài giảng{' '}
+                <strong>
+                  {course.progress.completed_lectures}/{course.progress.total_lectures}
+                </strong>{' '}
+                · bài kiểm tra{' '}
+                <strong>
+                  {course.progress.completed_quizzes}/{course.progress.total_quizzes}
+                </strong>
+              </span>
+              <span className="font-semibold text-blue-800">
+                {course.progress.progress_percent}%
+              </span>
+            </div>
+            <div className="h-2.5 w-full overflow-hidden rounded bg-slate-200">
+              <div
+                className={`h-full transition-all ${course.progress.progress_percent === 100 ? 'bg-emerald-600' : 'bg-blue-700'}`}
+                style={{ width: `${course.progress.progress_percent}%` }}
+              />
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {user?.role === 'learner' && !isEnrolled ? (
@@ -224,6 +287,7 @@ export function CourseDetailPage() {
                 isCourseTeacher={isCourseTeacher}
                 isEnrolled={isEnrolled}
                 userRole={user?.role}
+                initialLectureId={initialLectureId}
                 onLecturesChanged={loadCourseDetail}
                 onEnrollRequest={handleEnroll}
               />
@@ -291,6 +355,7 @@ export function CourseDetailPage() {
                 lectures={lectures}
                 quizzes={quizzes}
                 onOpenVideo={() => handleSelectTab('video')}
+                onStudentsChanged={loadCourseDetail}
               />
               </>
             ) : null}
@@ -334,6 +399,36 @@ export function CourseDetailPage() {
           ) : null}
         </>
       )}
+
+      <Modal
+        isOpen={leaveOpen}
+        onClose={() => setLeaveOpen(false)}
+        title={isEnrolled ? 'Xác nhận rời khóa học' : 'Hủy yêu cầu tham gia lớp'}
+        maxWidth="max-w-md"
+      >
+        <p className="text-sm text-slate-700">
+          {isEnrolled
+            ? 'Bạn có chắc muốn rời khỏi khóa học này? Bạn sẽ cần xin giáo viên duyệt lại nếu muốn tham gia sau.'
+            : 'Bạn có chắc muốn hủy yêu cầu vào lớp đang chờ duyệt?'}
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setLeaveOpen(false)}
+            className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
+          >
+            Đóng
+          </button>
+          <button
+            type="button"
+            disabled={leaving}
+            onClick={handleLeaveCourse}
+            className="rounded-md bg-rose-700 px-4 py-2 text-sm font-medium text-white hover:bg-rose-800 disabled:opacity-60"
+          >
+            {leaving ? 'Đang xử lý...' : isEnrolled ? 'Rời lớp' : 'Hủy yêu cầu'}
+          </button>
+        </div>
+      </Modal>
     </div>
   );
 }

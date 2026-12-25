@@ -14,10 +14,19 @@ function createEmptyQuestion() {
   };
 }
 
-function QuizBuilderForm({ onClose, onSubmit }) {
-  const [title, setTitle] = useState('');
-  const [durationMinutes, setDurationMinutes] = useState(15);
-  const [questions, setQuestions] = useState([createEmptyQuestion()]);
+function QuizBuilderForm({ onClose, onSubmit, initialQuiz = null, questionsLocked = false }) {
+  const isEditing = Boolean(initialQuiz);
+  const [title, setTitle] = useState(initialQuiz?.title || '');
+  const [durationMinutes, setDurationMinutes] = useState(initialQuiz?.duration_minutes || 15);
+  const [questions, setQuestions] = useState(
+    initialQuiz?.questions?.length
+      ? initialQuiz.questions.map((q) => ({
+          question_text: q.question_text || '',
+          options: [...(q.options || ['', '', '', ''])],
+          correct_index: Number(q.correct_index) || 0,
+        }))
+      : [createEmptyQuestion()],
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
@@ -61,29 +70,34 @@ function QuizBuilderForm({ onClose, onSubmit }) {
       return;
     }
 
-    for (let i = 0; i < questions.length; i += 1) {
-      const q = questions[i];
-      if (!q.question_text.trim()) {
-        setError(`Câu hỏi ${i + 1} chưa có nội dung`);
-        return;
-      }
-      if (q.options.some((opt) => !opt.trim())) {
-        setError(`Câu hỏi ${i + 1} cần điền đầy đủ cả 4 phương án A, B, C, D`);
-        return;
+    if (!questionsLocked) {
+      for (let i = 0; i < questions.length; i += 1) {
+        const q = questions[i];
+        if (!q.question_text.trim()) {
+          setError(`Câu hỏi ${i + 1} chưa có nội dung`);
+          return;
+        }
+        if (q.options.some((opt) => !opt.trim())) {
+          setError(`Câu hỏi ${i + 1} cần điền đầy đủ cả 4 phương án A, B, C, D`);
+          return;
+        }
       }
     }
 
     setSubmitting(true);
     try {
-      await onSubmit({
+      const payload = {
         title: title.trim(),
         duration_minutes: duration,
-        questions: questions.map((q) => ({
+      };
+      if (!questionsLocked) {
+        payload.questions = questions.map((q) => ({
           question_text: q.question_text.trim(),
           options: q.options.map((opt) => opt.trim()),
           correct_index: Number(q.correct_index),
-        })),
-      });
+        }));
+      }
+      await onSubmit(payload);
       onClose();
     } catch (err) {
       setError(err);
@@ -132,6 +146,12 @@ function QuizBuilderForm({ onClose, onSubmit }) {
           </div>
         </div>
 
+        {questionsLocked ? (
+          <div className="rounded-md border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900">
+            Bài kiểm tra này đã có học viên nộp bài nên không thể thay đổi danh sách câu hỏi.
+            Bạn vẫn có thể cập nhật <strong>tiêu đề</strong> và <strong>thời lượng</strong>.
+          </div>
+        ) : (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-950">
@@ -215,6 +235,7 @@ function QuizBuilderForm({ onClose, onSubmit }) {
             </div>
           ))}
         </div>
+        )}
 
         <div className="flex justify-end gap-2.5 border-t border-slate-200 pt-4">
           <button
@@ -229,7 +250,11 @@ function QuizBuilderForm({ onClose, onSubmit }) {
             disabled={submitting}
             className="rounded-md bg-blue-700 px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
           >
-            {submitting ? 'Đang tạo đề...' : 'Lưu bài kiểm tra'}
+            {submitting
+              ? 'Đang lưu...'
+              : isEditing
+                ? 'Cập nhật bài kiểm tra'
+                : 'Lưu bài kiểm tra'}
           </button>
         </div>
       </form>
@@ -237,15 +262,28 @@ function QuizBuilderForm({ onClose, onSubmit }) {
   );
 }
 
-export function QuizBuilderModal({ isOpen, onClose, onSubmit }) {
+export function QuizBuilderModal({
+  isOpen,
+  onClose,
+  onSubmit,
+  initialQuiz = null,
+  questionsLocked = false,
+}) {
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Tạo bài kiểm tra trắc nghiệm mới"
+      title={initialQuiz ? 'Chỉnh sửa bài kiểm tra' : 'Tạo bài kiểm tra trắc nghiệm mới'}
       maxWidth="max-w-3xl"
     >
-      {isOpen ? <QuizBuilderForm onClose={onClose} onSubmit={onSubmit} /> : null}
+      {isOpen ? (
+        <QuizBuilderForm
+          onClose={onClose}
+          onSubmit={onSubmit}
+          initialQuiz={initialQuiz}
+          questionsLocked={questionsLocked}
+        />
+      ) : null}
     </Modal>
   );
 }

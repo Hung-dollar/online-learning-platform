@@ -176,6 +176,8 @@ export function CoursesPage() {
                       <Badge variant="emerald">
                         <CheckCircle2 className="h-3 w-3" /> Đã đăng ký
                       </Badge>
+                    ) : course.is_pending ? (
+                      <Badge variant="amber">Chờ duyệt</Badge>
                     ) : isTeaching ? (
                       <Badge variant="blue">
                         <UserCheck className="h-3 w-3" /> Phụ trách
@@ -190,6 +192,23 @@ export function CoursesPage() {
                   <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-slate-700">
                     {course.description || 'Chưa có mô tả chi tiết cho khóa học này.'}
                   </p>
+
+                  {course.is_enrolled && course.progress ? (
+                    <div className="mt-4 space-y-1">
+                      <div className="flex items-center justify-between text-xs text-slate-600">
+                        <span>Tiến độ học tập</span>
+                        <span className="font-semibold text-slate-900">
+                          {course.progress.progress_percent}%
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded bg-slate-200">
+                        <div
+                          className={`h-full transition-all ${course.progress.progress_percent === 100 ? 'bg-emerald-600' : 'bg-blue-700'}`}
+                          style={{ width: `${course.progress.progress_percent}%` }}
+                        />
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="mt-5 space-y-4 border-t border-slate-200 pt-4">

@@ -3,9 +3,11 @@ import {
   Award,
   CheckCircle2,
   Clock,
+  Eye,
   History,
   RotateCcw,
   Send,
+  XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -31,13 +33,18 @@ function formatCountdown(totalSeconds) {
 export function QuizTakePage() {
   const { courseId, quizId } = useParams();
   const { user } = useAuth();
+  const userRole = user?.role;
   const toast = useToast();
 
   const [quiz, setQuiz] = useState(null);
   const [resultsHistory, setResultsHistory] = useState([]);
   const [answers, setAnswers] = useState({});
   const [remainingSeconds, setRemainingSeconds] = useState(null);
+  const [attemptId, setAttemptId] = useState(null);
   const [latestResult, setLatestResult] = useState(null);
+  const [reviewData, setReviewData] = useState(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [loadingReview, setLoadingReview] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -47,35 +54,47 @@ export function QuizTakePage() {
   const draftKey = `quiz_draft_${quizId}_${user?.id || 'anon'}`;
 
   const applyQuizData = useCallback(
-    (loadedQuiz, loadedResults) => {
+    (loadedQuiz, loadedResults, serverAttempt = null) => {
       setQuiz(loadedQuiz);
-      let startedAt = Date.now();
       let restoredAnswers = {};
       try {
         const rawDraft = sessionStorage.getItem(draftKey);
         if (rawDraft) {
           const parsed = JSON.parse(rawDraft);
-          if (parsed.startedAt) startedAt = parsed.startedAt;
           if (parsed.answers) restoredAnswers = parsed.answers;
-        } else {
-          sessionStorage.setItem(
-            draftKey,
-            JSON.stringify({ startedAt, answers: {} }),
-          );
         }
       } catch {
         // Bỏ qua lỗi storage nếu bị chặn
       }
 
       setAnswers(restoredAnswers);
-      const totalDurationSec = (Number(loadedQuiz.duration_minutes) || 10) * 60;
-      const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
-      setRemainingSeconds(Math.max(0, totalDurationSec - elapsedSec));
+      if (serverAttempt) {
+        setAttemptId(serverAttempt.attempt_id);
+        setRemainingSeconds(Math.max(0, Number(serverAttempt.remaining_seconds) || 0));
+      } else {
+        setAttemptId(null);
+        setRemainingSeconds((Number(loadedQuiz.duration_minutes) || 10) * 60);
+      }
       autoSubmittedRef.current = false;
       setResultsHistory(loadedResults || []);
     },
     [draftKey],
   );
+
+  const openAttemptReview = async (targetAttemptId) => {
+    setLoadingReview(true);
+    setReviewOpen(true);
+    setReviewData(null);
+    try {
+      const detail = await quizService.getAttemptDetail(quizId, targetAttemptId);
+      setReviewData(detail);
+    } catch (err) {
+      toast.error(err.message || 'Không thể tải chi tiết lượt làm bài');
+      setReviewOpen(false);
+    } finally {
+      setLoadingReview(false);
+    }
+  };
 
   const loadQuizAndResults = useCallback(async () => {
     setLoading(true);
@@ -89,13 +108,21 @@ export function QuizTakePage() {
       } catch {
         results = [];
       }
-      applyQuizData(quizRes.quiz, results);
+      let serverAttempt = null;
+      if (userRole === 'learner') {
+        try {
+          serverAttempt = await quizService.startQuizAttempt(quizId);
+        } catch {
+          serverAttempt = null;
+        }
+      }
+      applyQuizData(quizRes.quiz, results, serverAttempt);
     } catch (err) {
       setError(err);
     } finally {
       setLoading(false);
     }
-  }, [quizId, applyQuizData]);
+  }, [quizId, applyQuizData, userRole]);
 
   useEffect(() => {
     let active = true;
@@ -109,9 +136,17 @@ export function QuizTakePage() {
         } catch {
           results = [];
         }
+        let serverAttempt = null;
+        if (userRole === 'learner') {
+          try {
+            serverAttempt = await quizService.startQuizAttempt(quizId);
+          } catch {
+            serverAttempt = null;
+          }
+        }
         if (active) {
           setError(null);
-          applyQuizData(quizRes.quiz, results);
+          applyQuizData(quizRes.quiz, results, serverAttempt);
         }
       } catch (err) {
         if (active) setError(err);
@@ -122,7 +157,7 @@ export function QuizTakePage() {
     return () => {
       active = false;
     };
-  }, [quizId, applyQuizData]);
+  }, [quizId, applyQuizData, userRole]);
 
   const submitAttempt = useCallback(
     async (isAuto = false) => {
@@ -139,9 +174,11 @@ export function QuizTakePage() {
             selected_index: Number(answers[q.id]),
           }));
 
-        const res = await quizService.submitQuizAttempt(quiz.id, {
-          answers: formattedAnswers,
-        });
+        const payload = { answers: formattedAnswers };
+        if (attemptId) {
+          payload.attempt_id = attemptId;
+        }
+        const res = await quizService.submitQuizAttempt(quiz.id, payload);
 
         try {
           sessionStorage.removeItem(draftKey);
@@ -150,6 +187,7 @@ export function QuizTakePage() {
         }
 
         setLatestResult(res);
+        setAttemptId(null);
         toast.success(
           isAuto
             ? 'Hết giờ! Hệ thống đã tự động nộp bài kiểm tra.'
@@ -168,14 +206,14 @@ export function QuizTakePage() {
         setSubmitting(false);
       }
     },
-    [quiz, submitting, answers, draftKey, toast],
+    [quiz, submitting, answers, attemptId, draftKey, toast],
   );
 
   useEffect(() => {
     if (!quiz || latestResult || remainingSeconds === null) return undefined;
 
     if (remainingSeconds <= 0) {
-      if (!autoSubmittedRef.current && user?.role === 'learner') {
+      if (!autoSubmittedRef.current && userRole === 'learner') {
         autoSubmittedRef.current = true;
         submitAttempt(true);
       }
@@ -187,7 +225,7 @@ export function QuizTakePage() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [quiz, latestResult, remainingSeconds, submitAttempt, user?.role]);
+  }, [quiz, latestResult, remainingSeconds, submitAttempt, userRole]);
 
   const handleSelectOption = (questionId, optionIndex) => {
     setAnswers((prev) => {
@@ -238,7 +276,7 @@ export function QuizTakePage() {
 
   const questions = quiz?.questions || [];
   const answeredCount = questions.filter((q) => answers[q.id] !== undefined).length;
-  const isTeacherOrAdmin = user?.role === 'teacher' || user?.role === 'admin';
+  const isTeacherOrAdmin = userRole === 'teacher' || userRole === 'admin';
 
   return (
     <div className="space-y-6">
@@ -315,6 +353,14 @@ export function QuizTakePage() {
           </div>
 
           <div className="flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => openAttemptReview(latestResult.attempt_id)}
+              className="inline-flex items-center gap-2 rounded-md border border-blue-300 bg-blue-50 px-4 py-2.5 text-sm font-medium text-blue-800 hover:bg-blue-100"
+            >
+              <Eye className="h-4 w-4" />
+              Xem chi tiết bài làm
+            </button>
             <button
               type="button"
               onClick={handleRetake}
@@ -444,20 +490,23 @@ export function QuizTakePage() {
                 </h2>
                 <div className="space-y-2.5">
                   {resultsHistory.map((item) => (
-                    <div
+                    <button
+                      type="button"
                       key={item.attempt_id}
-                      className="flex items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                      onClick={() => openAttemptReview(item.attempt_id)}
+                      className="flex w-full items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs transition-colors hover:border-blue-400 hover:bg-blue-50"
                     >
                       <div>
                         {isTeacherOrAdmin && item.student_name ? (
                           <p className="font-medium text-slate-950">{item.student_name}</p>
                         ) : null}
                         <p className="text-slate-600">{formatDateTime(item.submitted_at)}</p>
+                        <p className="mt-0.5 text-[11px] font-medium text-blue-700">Xem chi tiết →</p>
                       </div>
                       <Badge variant="emerald">
                         {item.score}/{item.max_score}
                       </Badge>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -497,6 +546,79 @@ export function QuizTakePage() {
             {submitting ? 'Đang nộp...' : 'Xác nhận nộp bài'}
           </button>
         </div>
+      </Modal>
+
+      <Modal
+        isOpen={reviewOpen}
+        onClose={() => setReviewOpen(false)}
+        title={reviewData ? `Chi tiết lượt làm #${reviewData.attempt_id} — ${reviewData.student_name}` : 'Đang tải chi tiết bài làm...'}
+        maxWidth="max-w-3xl"
+      >
+        {loadingReview || !reviewData ? (
+          <Spinner label="Đang tải kết quả chi tiết..." />
+        ) : (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
+              <span className="text-slate-700">
+                Nộp lúc: <strong>{formatDateTime(reviewData.submitted_at)}</strong>
+              </span>
+              <Badge variant="blue">
+                Điểm: {reviewData.score} / {reviewData.max_score}
+              </Badge>
+            </div>
+            {(reviewData.questions || []).map((q, idx) => (
+              <div
+                key={q.id}
+                className={`space-y-2 rounded-md border p-4 ${
+                  q.is_correct ? 'border-emerald-300 bg-emerald-50/40' : 'border-rose-300 bg-rose-50/40'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-sm font-medium text-slate-950">
+                    Câu {idx + 1}: {q.question_text}
+                  </p>
+                  {q.is_correct ? (
+                    <Badge variant="emerald">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Đúng
+                    </Badge>
+                  ) : (
+                    <Badge variant="rose">
+                      <XCircle className="h-3.5 w-3.5" /> Sai
+                    </Badge>
+                  )}
+                </div>
+                <div className="space-y-1.5 text-xs">
+                  {(q.options || []).map((opt, optIdx) => {
+                    const isPicked = q.selected_index === optIdx;
+                    const isRight = q.correct_index === optIdx;
+                    return (
+                      <div
+                        key={optIdx}
+                        className={`flex items-center justify-between rounded border px-3 py-2 ${
+                          isRight
+                            ? 'border-emerald-500 bg-emerald-100/70 font-medium text-emerald-950'
+                            : isPicked
+                              ? 'border-rose-400 bg-rose-100/70 text-rose-950'
+                              : 'border-slate-200 bg-white text-slate-700'
+                        }`}
+                      >
+                        <span>
+                          <strong>{OPTION_LABELS[optIdx]}.</strong> {opt}
+                        </span>
+                        <span className="text-[11px]">
+                          {isRight ? 'Đáp án đúng' : isPicked ? 'Bạn đã chọn' : ''}
+                        </span>
+                      </div>
+                    );
+                  })}
+                  {q.selected_index === null || q.selected_index === undefined ? (
+                    <p className="text-[11px] italic text-slate-600">Chưa trả lời câu này</p>
+                  ) : null}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </Modal>
     </div>
   );

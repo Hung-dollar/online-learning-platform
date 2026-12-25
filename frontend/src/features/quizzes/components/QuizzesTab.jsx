@@ -1,9 +1,10 @@
-import { ArrowRight, ClipboardCheck, Clock, HelpCircle, Lock, Plus } from 'lucide-react';
+import { ArrowRight, ClipboardCheck, Clock, Edit3, HelpCircle, Lock, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { Badge } from '../../../shared/ui/Badge';
 import { EmptyState } from '../../../shared/ui/EmptyState';
+import { Modal } from '../../../shared/ui/Modal';
 import { useToast } from '../../../shared/ui/toastContext';
 import { quizService } from '../services/quizService';
 import { QuizBuilderModal } from './QuizBuilderModal';
@@ -19,13 +20,59 @@ export function QuizzesTab({
 }) {
   const toast = useToast();
   const [builderOpen, setBuilderOpen] = useState(false);
+  const [editingQuiz, setEditingQuiz] = useState(null);
+  const [editingLocked, setEditingLocked] = useState(false);
+  const [loadingEditId, setLoadingEditId] = useState(null);
+  const [deletingQuiz, setDeletingQuiz] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const canAccess = isCourseTeacher || userRole === 'admin' || isEnrolled;
 
-  const handleCreateQuiz = async (payload) => {
-    const res = await quizService.createQuiz(courseId, payload);
-    toast.success(`Đã tạo bài kiểm tra "${res.quiz?.title || payload.title}"`);
+  const handleCreateOrUpdateQuiz = async (payload) => {
+    if (editingQuiz) {
+      await quizService.updateQuiz(editingQuiz.id, payload);
+      toast.success(`Đã cập nhật bài kiểm tra "${payload.title}"`);
+      setEditingQuiz(null);
+    } else {
+      const res = await quizService.createQuiz(courseId, payload);
+      toast.success(`Đã tạo bài kiểm tra "${res.quiz?.title || payload.title}"`);
+    }
     await onQuizzesChanged?.();
+  };
+
+  const handleOpenEdit = async (quiz) => {
+    const locked = (quiz.attempt_count ?? 0) > 0;
+    setEditingLocked(locked);
+    if (locked) {
+      setEditingQuiz(quiz);
+      setBuilderOpen(true);
+      return;
+    }
+    setLoadingEditId(quiz.id);
+    try {
+      const res = await quizService.getQuiz(quiz.id);
+      setEditingQuiz(res.quiz);
+      setBuilderOpen(true);
+    } catch (err) {
+      toast.error(err.message || 'Không thể tải nội dung bài kiểm tra');
+    } finally {
+      setLoadingEditId(null);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingQuiz) return;
+    setDeleting(true);
+    try {
+      await quizService.deleteQuiz(deletingQuiz.id);
+      toast.success(`Đã xóa bài kiểm tra "${deletingQuiz.title}"`);
+      setDeletingQuiz(null);
+      await onQuizzesChanged?.();
+    } catch (err) {
+      toast.error(err.message || 'Không thể xóa bài kiểm tra');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   if (!canAccess) {
@@ -71,7 +118,11 @@ export function QuizzesTab({
         {isCourseTeacher ? (
           <button
             type="button"
-            onClick={() => setBuilderOpen(true)}
+            onClick={() => {
+              setEditingQuiz(null);
+              setEditingLocked(false);
+              setBuilderOpen(true);
+            }}
             className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800"
           >
             <Plus className="h-4 w-4" />
@@ -93,7 +144,11 @@ export function QuizzesTab({
             isCourseTeacher ? (
               <button
                 type="button"
-                onClick={() => setBuilderOpen(true)}
+                onClick={() => {
+                  setEditingQuiz(null);
+                  setEditingLocked(false);
+                  setBuilderOpen(true);
+                }}
                 className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800"
               >
                 <Plus className="h-4 w-4" />
@@ -114,7 +169,30 @@ export function QuizzesTab({
                 <div>
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <Badge variant="blue">Trắc nghiệm</Badge>
-                    <span className="font-mono text-xs text-slate-600">QUIZ #{quiz.id}</span>
+                    <div className="flex items-center gap-1">
+                      <span className="font-mono text-xs text-slate-600">QUIZ #{quiz.id}</span>
+                      {isCourseTeacher ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={loadingEditId === quiz.id}
+                            onClick={() => handleOpenEdit(quiz)}
+                            className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-blue-700"
+                            title="Sửa bài kiểm tra"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingQuiz(quiz)}
+                            className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-rose-700"
+                            title="Xóa bài kiểm tra"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      ) : null}
+                    </div>
                   </div>
                   <h4 className="text-base font-semibold text-slate-950">{quiz.title}</h4>
                   <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-700">
@@ -127,6 +205,9 @@ export function QuizzesTab({
                         <HelpCircle className="h-4 w-4 text-emerald-700" />
                         {count} câu hỏi
                       </span>
+                    ) : null}
+                    {isCourseTeacher && quiz.attempt_count !== undefined ? (
+                      <span className="text-slate-500">{quiz.attempt_count} lượt nộp</span>
                     ) : null}
                   </div>
                 </div>
@@ -148,9 +229,45 @@ export function QuizzesTab({
 
       <QuizBuilderModal
         isOpen={builderOpen}
-        onClose={() => setBuilderOpen(false)}
-        onSubmit={handleCreateQuiz}
+        onClose={() => {
+          setBuilderOpen(false);
+          setEditingQuiz(null);
+          setEditingLocked(false);
+        }}
+        onSubmit={handleCreateOrUpdateQuiz}
+        initialQuiz={editingQuiz}
+        questionsLocked={editingLocked}
       />
+
+      <Modal
+        isOpen={Boolean(deletingQuiz)}
+        onClose={() => setDeletingQuiz(null)}
+        title="Xác nhận xóa bài kiểm tra"
+        maxWidth="max-w-md"
+      >
+        <p className="text-sm text-slate-700">
+          Bạn có chắc muốn xóa bài kiểm tra{' '}
+          <span className="font-semibold text-slate-950">{deletingQuiz?.title}</span>? Toàn bộ
+          câu hỏi và lịch sử nộp bài liên quan sẽ bị xóa.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setDeletingQuiz(null)}
+            className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
+          >
+            Hủy
+          </button>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={handleConfirmDelete}
+            className="rounded-md bg-rose-700 px-4 py-2 text-sm font-medium text-white hover:bg-rose-800 disabled:opacity-60"
+          >
+            {deleting ? 'Đang xóa...' : 'Xóa bài kiểm tra'}
+          </button>
+        </div>
+      </Modal>
     </div>
   );
 }

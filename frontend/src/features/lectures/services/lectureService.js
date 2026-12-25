@@ -34,4 +34,14 @@ export const lectureService = {
     const { data } = await httpClient.delete(`/lectures/${lectureId}`);
     return data;
   },
+
+  async completeLecture(lectureId) {
+    const { data } = await httpClient.post(`/lectures/${lectureId}/complete`, {});
+    return data;
+  },
+
+  async uncompleteLecture(lectureId) {
+    const { data } = await httpClient.delete(`/lectures/${lectureId}/complete`);
+    return data;
+  },
 };
