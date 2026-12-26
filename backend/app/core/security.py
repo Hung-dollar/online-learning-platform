@@ -73,6 +73,36 @@ def login_required(f):
                 401,
             )
 
+        if session.get("session_version", 1) != (user.session_version or 1):
+            session.clear()
+            return (
+                jsonify(
+                    {
+                        "error": {
+                            "code": "UNAUTHORIZED",
+                            "message": "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại",
+                            "details": {},
+                        }
+                    }
+                ),
+                401,
+            )
+
+        if user.is_banned:
+            session.clear()
+            return (
+                jsonify(
+                    {
+                        "error": {
+                            "code": "ACCOUNT_BANNED",
+                            "message": "Tài khoản của bạn đã bị khóa bởi quản trị viên",
+                            "details": {},
+                        }
+                    }
+                ),
+                403,
+            )
+
         g.current_user = user
         return f(*args, **kwargs)
 

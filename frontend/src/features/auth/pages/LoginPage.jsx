@@ -2,8 +2,7 @@ import { GraduationCap, LogIn } from 'lucide-react';
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 
-import { getApiModeInfo, USE_MOCK_AUTH } from '../../../shared/config/env';
-import { Badge } from '../../../shared/ui/Badge';
+import { USE_MOCK_AUTH } from '../../../shared/config/env';
 import { ErrorAlert } from '../../../shared/ui/ErrorAlert';
 import { Spinner } from '../../../shared/ui/Spinner';
 import { useToast } from '../../../shared/ui/toastContext';
@@ -20,7 +19,6 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const toast = useToast();
-  const apiMode = getApiModeInfo();
 
   const [email, setEmail] = useState(location.state?.email || '');
   const [password, setPassword] = useState('');
@@ -90,9 +88,6 @@ export function LoginPage() {
           <p className="mt-1.5 text-sm text-slate-600">
             Hệ thống học tập trực tuyến IT4409
           </p>
-          <div className="mt-3 flex justify-center">
-            <Badge variant={apiMode.tone}>Chế độ: {apiMode.label}</Badge>
-          </div>
         </div>
 
         <div className="rounded-lg border border-slate-300 bg-white p-6 sm:p-8">

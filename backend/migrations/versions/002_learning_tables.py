@@ -97,7 +97,7 @@ def upgrade():
             "submitted_at",
             sa.DateTime(),
             nullable=False,
-            server_default=sa.text("now()"),
+            server_default=sa.func.now(),
         ),
         sa.ForeignKeyConstraint(
             ["quiz_id"], ["quizzes.id"], ondelete="CASCADE"

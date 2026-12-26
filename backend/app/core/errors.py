@@ -86,6 +86,21 @@ def register_error_handlers(app):
             409,
         )
 
+    @app.errorhandler(413)
+    def payload_too_large(e):
+        return (
+            jsonify(
+                {
+                    "error": {
+                        "code": "PAYLOAD_TOO_LARGE",
+                        "message": "Dung lượng tệp tải lên vượt quá giới hạn cho phép (tối đa 25MB)",
+                        "details": {},
+                    }
+                }
+            ),
+            413,
+        )
+
     @app.errorhandler(422)
     def unprocessable(e):
         return (
@@ -101,6 +116,25 @@ def register_error_handlers(app):
                 }
             ),
             422,
+        )
+
+    @app.errorhandler(429)
+    def rate_limited(e):
+        return (
+            jsonify(
+                {
+                    "error": {
+                        "code": "RATE_LIMITED",
+                        "message": getattr(
+                            e,
+                            "description",
+                            "Bạn thử quá nhiều lần, vui lòng đợi ít phút rồi thử lại",
+                        ),
+                        "details": {},
+                    }
+                }
+            ),
+            429,
         )
 
     @app.errorhandler(500)

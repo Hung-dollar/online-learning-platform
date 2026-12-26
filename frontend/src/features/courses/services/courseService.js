@@ -8,18 +8,26 @@ function normalizeCourseDetail(data) {
     course,
     lectures: data.lectures ?? course.lectures ?? [],
     quizzes: data.quizzes ?? course.quizzes ?? [],
+    materials: data.materials ?? course.materials ?? [],
     pending_students: data.pending_students ?? [],
     students: data.students ?? course.students ?? [],
   };
 }
 
 export const courseService = {
-  async getCourses() {
+  async getCourses({ q = '', page = null, limit = null } = {}) {
     if (USE_MOCK_LEARNING) {
       return mockApi.getCourses();
     }
-    const { data } = await httpClient.get('/courses');
-    return { courses: data.courses || [] };
+    const params = {};
+    if (q && q.trim()) params.q = q.trim();
+    if (page !== null && page !== undefined) params.page = page;
+    if (limit !== null && limit !== undefined) params.limit = limit;
+    const { data } = await httpClient.get('/courses', { params });
+    return {
+      courses: data.courses || [],
+      pagination: data.pagination || null,
+    };
   },
 
   async getCourseById(courseId) {
@@ -39,6 +47,16 @@ export const courseService = {
       return mockApi.enrollCourse(courseId);
     }
     const { data } = await httpClient.post(`/courses/${courseId}/enroll`, {});
+    return data;
+  },
+
+  async leaveCourse(courseId) {
+    const { data } = await httpClient.delete(`/courses/${courseId}/enroll`);
+    return data;
+  },
+
+  async removeStudent(courseId, studentId) {
+    const { data } = await httpClient.delete(`/courses/${courseId}/students/${studentId}`);
     return data;
   },
 };

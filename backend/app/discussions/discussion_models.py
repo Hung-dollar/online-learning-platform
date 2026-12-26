@@ -13,6 +13,9 @@ class Discussion(db.Model):
     )
     title = db.Column(db.String(255), nullable=False)
     content = db.Column(db.Text, nullable=False)
+    is_pinned = db.Column(
+        db.Boolean, nullable=False, default=False, server_default=db.text("false")
+    )
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=db.func.now())
     author = db.relationship("User", lazy="joined")
 

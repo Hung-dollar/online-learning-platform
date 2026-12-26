@@ -14,11 +14,17 @@ export const videoCallService = {
         participant: {
           identity: `user_${user?.id}`,
           name: user?.full_name || 'Mock user',
-          role: user?.role === 'teacher' ? 'teacher' : 'learner',
+          role: user?.role || 'learner',
         },
       };
     }
     const { data } = await httpClient.post(`/courses/${courseId}/video-calls/token`, {});
     return data;
+  },
+
+  async getHistory(courseId) {
+    if (USE_MOCK_INTERACTIVE) return { sessions: [] };
+    const { data } = await httpClient.get(`/courses/${courseId}/video-calls/history`);
+    return { sessions: data.sessions || [] };
   },
 };

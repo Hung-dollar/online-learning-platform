@@ -38,8 +38,8 @@ async def _get_room(url, key, secret, name, create):
 
 
 def issue_token(user, room_name, active_session):
-    teacher = user.role == "teacher"
-    if not teacher and active_session is None:
+    is_moderator = user.role in ("teacher", "admin")
+    if not is_moderator and active_session is None:
         room_unavailable("Giáo viên chưa mở phòng học.")
 
     key, secret = credentials()
@@ -53,16 +53,16 @@ def issue_token(user, room_name, active_session):
         abort(503, description="Địa chỉ LiveKit không hợp lệ.")
 
     sources = ["camera", "microphone"]
-    if teacher:
+    if is_moderator:
         sources.extend(["screen_share", "screen_share_audio"])
     identity = f"user_{user.id}"
     grants = api.VideoGrants(
-        room_join=True, room=room_name, room_admin=teacher,
-        can_publish=True, can_subscribe=True, can_publish_data=teacher,
+        room_join=True, room=room_name, room_admin=is_moderator,
+        can_publish=True, can_subscribe=True, can_publish_data=is_moderator,
         can_publish_sources=sources,
     )
     try:
-        room = asyncio.run(_get_room(url, key, secret, room_name, teacher and not active_session))
+        room = asyncio.run(_get_room(url, key, secret, room_name, is_moderator and not active_session))
     except Exception:
         abort(503, description="Không thể kết nối phòng học LiveKit.")
     if not room or not room.creation_time:

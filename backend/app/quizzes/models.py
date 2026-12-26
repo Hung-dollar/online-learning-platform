@@ -18,7 +18,9 @@ class Quiz(db.Model):
         index=True,
     )
     title = db.Column(db.String(255), nullable=False)
+    chapter = db.Column(db.String(255), nullable=False, default="", server_default="")
     duration_minutes = db.Column(db.Integer, nullable=False, default=15)
+    due_at = db.Column(db.DateTime, nullable=True)
 
     questions = db.relationship(
         "QuizQuestion",
@@ -33,13 +35,25 @@ class Quiz(db.Model):
         lazy="dynamic",
     )
 
+    def _format_due_at(self):
+        if self.due_at is None:
+            return None
+        dt = self.due_at
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        else:
+            dt = dt.astimezone(timezone.utc)
+        return dt.isoformat().replace("+00:00", "Z")
+
     def to_summary_dict(self, question_count: int | None = None):
         """Serialize tóm tắt bài kiểm tra cho danh sách trong chi tiết khóa học."""
         return {
             "id": self.id,
             "course_id": self.course_id,
             "title": self.title,
+            "chapter": self.chapter or "",
             "duration_minutes": self.duration_minutes,
+            "due_at": self._format_due_at(),
             "question_count": (
                 question_count if question_count is not None else len(self.questions)
             ),
@@ -51,7 +65,9 @@ class Quiz(db.Model):
             "id": self.id,
             "course_id": self.course_id,
             "title": self.title,
+            "chapter": self.chapter or "",
             "duration_minutes": self.duration_minutes,
+            "due_at": self._format_due_at(),
             "questions": [
                 q.to_dict(include_answer=include_answers) for q in self.questions
             ],
@@ -107,6 +123,8 @@ class QuizAttempt(db.Model):
     answers_json = db.Column(db.JSON, nullable=False)
     score = db.Column(db.Float, nullable=False)
     max_score = db.Column(db.Float, nullable=False)
+    started_at = db.Column(db.DateTime, nullable=True)
+    status = db.Column(db.String(20), nullable=False, default="submitted")
     submitted_at = db.Column(
         db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
     )

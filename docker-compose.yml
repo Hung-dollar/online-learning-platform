@@ -33,6 +33,7 @@ services:
       - "5000:5000"
     volumes:
       - ./backend:/app
+      - uploads_data:/app/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -42,6 +43,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      target: dev
     container_name: elearning_frontend
     restart: unless-stopped
     environment:
@@ -58,3 +60,4 @@ services:
 
 volumes:
   postgres_data:
+  uploads_data:

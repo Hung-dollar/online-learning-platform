@@ -9,6 +9,7 @@ Cấu hình:
   - Blueprints: auth, admin, courses, lectures, quizzes, discussions, video calls
 """
 
+from datetime import timedelta
 import hmac
 import os
 
@@ -26,6 +27,24 @@ def create_app():
     app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-secret-key")
     app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL")
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+    app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
+    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=12)
+    app.config["MIN_LECTURE_STUDY_SECONDS"] = int(
+        os.getenv("MIN_LECTURE_STUDY_SECONDS", "300")
+    )
+    app.config["LOGIN_RATE_LIMIT_MAX"] = int(
+        os.getenv("LOGIN_RATE_LIMIT_MAX", "10")
+    )
+    app.config["LOGIN_RATE_LIMIT_WINDOW"] = int(
+        os.getenv("LOGIN_RATE_LIMIT_WINDOW", "60")
+    )
+    app.config["UPLOAD_DIR"] = os.getenv(
+        "UPLOAD_DIR",
+        os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "uploads",
+        ),
+    )
 
     # ---- Session Cookie bảo mật (D5) ----------------------------------------
     app.config["SESSION_COOKIE_HTTPONLY"] = True
@@ -54,7 +73,8 @@ def create_app():
         from app.courses.models import Course  # noqa: F401
         from app.courses.models import CourseTeacher  # noqa: F401
         from app.courses.models import Enrollment  # noqa: F401
-        from app.lectures.models import Lecture  # noqa: F401
+        from app.courses.models import EnrollmentRequest  # noqa: F401
+        from app.lectures.models import CourseMaterial, Lecture, LectureCompletion, LectureStudy  # noqa: F401
         from app.quizzes.models import Quiz, QuizAttempt, QuizQuestion  # noqa: F401
         from app.discussions.discussion_models import Discussion, DiscussionReply  # noqa: F401
         from app.video_calls.video_session import VideoSession  # noqa: F401
@@ -72,6 +92,20 @@ def create_app():
     def csrf_protect():
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
             if request.path not in CSRF_EXEMPT:
+                # Trả 401 trước 403 CSRF khi hết hạn phiên để FE tự redirect /login
+                if not session.get("user_id"):
+                    return (
+                        jsonify(
+                            {
+                                "error": {
+                                    "code": "UNAUTHORIZED",
+                                    "message": "Chưa đăng nhập",
+                                    "details": {},
+                                }
+                            }
+                        ),
+                        401,
+                    )
                 token = request.headers.get("X-CSRF-Token", "")
                 session_token = session.get("csrf_token", "")
                 if not token or not session_token or not hmac.compare_digest(
@@ -98,9 +132,10 @@ def create_app():
     # ---- Register Blueprints -------------------------------------------------
     from app.admin.routes import admin_bp
     from app.auth.routes import auth_bp
-    from app.courses.routes import courses_bp
+    from app.courses.routes import courses_bp, users_bp
     from app.lectures.routes import lectures_bp
     from app.quizzes.routes import quizzes_bp
+    from app.uploads.routes import uploads_bp
     from app.discussions.reply_routes import replies
     from app.discussions.topic_routes import topics
     from app.video_calls.livekit_webhook import create_webhook
@@ -109,16 +144,30 @@ def create_app():
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
     app.register_blueprint(admin_bp, url_prefix="/api/admin")
     app.register_blueprint(courses_bp, url_prefix="/api/courses")
+    app.register_blueprint(users_bp, url_prefix="/api/users")
     app.register_blueprint(lectures_bp, url_prefix="/api")
     app.register_blueprint(quizzes_bp, url_prefix="/api")
+    app.register_blueprint(uploads_bp, url_prefix="/api/uploads")
 
     tv3 = Blueprint("tv3", __name__, url_prefix="/api")
 
     @tv3.url_value_preprocessor
     def require_session(endpoint, values):
         # Trả 401 trước khi kiểm tra CSRF, cho phép CORS preflight.
-        if request.method != "OPTIONS" and not session.get("user_id"):
+        if request.method == "OPTIONS":
+            return
+        user_id = session.get("user_id")
+        if not user_id:
             abort(401)
+        from app.auth.models import User
+
+        user = db.session.get(User, user_id)
+        if not user or session.get("session_version", 1) != (user.session_version or 1):
+            session.clear()
+            abort(401)
+        if user.is_banned:
+            session.clear()
+            abort(403, description="Tài khoản của bạn đã bị khóa bởi quản trị viên")
 
     for module in (topics, replies, video):
         tv3.register_blueprint(module)

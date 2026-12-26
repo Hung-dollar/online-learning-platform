@@ -1,8 +1,10 @@
 import {
   ArrowLeft,
+  ArrowRight,
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
+  FileDown,
   MessageSquare,
   Users,
   Video,
@@ -12,12 +14,14 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 
 import { Badge } from '../../../shared/ui/Badge';
 import { ErrorAlert } from '../../../shared/ui/ErrorAlert';
+import { Modal } from '../../../shared/ui/Modal';
 import { Spinner } from '../../../shared/ui/Spinner';
 import { Tabs } from '../../../shared/ui/Tabs';
 import { useToast } from '../../../shared/ui/toastContext';
 import { useAuth } from '../../auth/context/authContext';
 import { DiscussionsTab } from '../../discussions/DiscussionsTab';
 import { LecturesTab } from '../../lectures/components/LecturesTab';
+import { MaterialsTab } from '../../lectures/components/MaterialsTab';
 import { QuizzesTab } from '../../quizzes/components/QuizzesTab';
 import { TeacherStudentsTab } from '../../teacher/TeacherStudentsTab';
 import { courseService } from '../services/courseService';
@@ -27,9 +31,9 @@ const VideoCallTab = lazy(() =>
   import('../../video_calls/VideoCallTab').then((m) => ({ default: m.VideoCallTab })),
 );
 
-const TAB_IDS = ['lectures', 'quizzes', 'discussions', 'video', 'students'];
-// Luồng học tập chuẩn trên trang chi tiết: Bài giảng -> Bài kiểm tra -> Thảo luận -> Phòng học video
-const LEARNING_FLOW = ['lectures', 'quizzes', 'discussions', 'video'];
+const TAB_IDS = ['lectures', 'materials', 'quizzes', 'discussions', 'video', 'students'];
+// Luồng học tập chuẩn trên trang chi tiết: Bài giảng -> Slide bài giảng -> Bài kiểm tra -> Thảo luận -> Phòng học video
+const LEARNING_FLOW = ['lectures', 'materials', 'quizzes', 'discussions', 'video'];
 
 export function CourseDetailPage() {
   const { courseId } = useParams();
@@ -41,10 +45,13 @@ export function CourseDetailPage() {
   const [loading, setLoading] = useState(true);
   const [reviewing, setReviewing] = useState(false);
   const [enrolling, setEnrolling] = useState(false);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState(null);
 
   // Đồng bộ tab với URL (?tab=...) để nút Back/Forward và link chia sẻ hoạt động đúng.
   const tabParam = searchParams.get('tab');
+  const initialLectureId = searchParams.get('lecture');
   const activeTab = TAB_IDS.includes(tabParam) ? tabParam : 'lectures';
 
   const loadCourseDetail = useCallback(async () => {
@@ -84,6 +91,10 @@ export function CourseDetailPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleSelectLecture = (lectureId) => {
+    setSearchParams({ tab: 'lectures', lecture: String(lectureId) });
+  };
+
   const handleEnroll = async () => {
     setEnrolling(true);
     try {
@@ -110,6 +121,20 @@ export function CourseDetailPage() {
     }
   };
 
+  const handleLeaveCourse = async () => {
+    setLeaving(true);
+    try {
+      const res = await courseService.leaveCourse(courseId);
+      toast.info(res.message || 'Đã cập nhật trạng thái tham gia');
+      setLeaveOpen(false);
+      await loadCourseDetail();
+    } catch (err) {
+      toast.error(err.message || 'Không thể hủy tham gia khóa học');
+    } finally {
+      setLeaving(false);
+    }
+  };
+
   if (loading) {
     return <Spinner size="lg" label="Đang tải chi tiết khóa học..." />;
   }
@@ -131,20 +156,23 @@ export function CourseDetailPage() {
   const course = detail?.course || {};
   const lectures = detail?.lectures || [];
   const quizzes = detail?.quizzes || [];
+  const materials = detail?.materials || [];
   const pending = detail?.pending_students || [];
   const students = detail?.students || [];
 
   const isCourseTeacher =
     user?.role === 'teacher' &&
     (course.teachers || []).some((t) => t.id === user.id);
+  const canManageCourse = isCourseTeacher || user?.role === 'admin';
   const isEnrolled = Boolean(course.is_enrolled);
 
   const tabs = [
     { id: 'lectures', label: 'Bài giảng', count: lectures.length, icon: BookOpen },
+    { id: 'materials', label: 'Slide bài giảng', count: materials.length, icon: FileDown },
     { id: 'quizzes', label: 'Bài kiểm tra', count: quizzes.length, icon: ClipboardCheck },
     { id: 'discussions', label: 'Thảo luận', icon: MessageSquare },
     { id: 'video', label: 'Phòng học Video', icon: Video },
-    ...(isCourseTeacher || user?.role === 'admin'
+    ...(canManageCourse
       ? [{ id: 'students', label: pending.length ? `Quản lý học viên (${pending.length} chờ duyệt)` : 'Quản lý học viên', count: students.length, icon: Users }]
       : []),
   ];
@@ -172,7 +200,11 @@ export function CourseDetailPage() {
                   <CheckCircle2 className="h-3 w-3" /> Đã ghi danh
                 </Badge>
               ) : null}
-              {isCourseTeacher ? <Badge variant="blue">Giảng viên phụ trách</Badge> : null}
+              {isCourseTeacher ? (
+                <Badge variant="blue">Giảng viên phụ trách</Badge>
+              ) : user?.role === 'admin' ? (
+                <Badge variant="rose">Quản trị viên</Badge>
+              ) : null}
             </div>
             <h1 className="text-2xl font-semibold tracking-tight text-slate-950">
               {course.title}
@@ -189,16 +221,72 @@ export function CourseDetailPage() {
           </div>
 
           {user?.role === 'learner' && !isEnrolled ? (
-            <button
-              type="button"
-              disabled={course.is_pending || enrolling}
-              onClick={handleEnroll}
-              className="shrink-0 rounded-md bg-blue-700 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
-            >
-              {course.is_pending ? 'Chờ giáo viên duyệt' : enrolling ? 'Đang gửi...' : 'Xin vào lớp'}
-            </button>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={course.is_pending || enrolling}
+                onClick={handleEnroll}
+                className="rounded-md bg-blue-700 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
+              >
+                {course.is_pending ? 'Chờ giáo viên duyệt' : enrolling ? 'Đang gửi...' : 'Xin vào lớp'}
+              </button>
+              {course.is_pending ? (
+                <button
+                  type="button"
+                  onClick={() => setLeaveOpen(true)}
+                  className="rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+                >
+                  Hủy yêu cầu
+                </button>
+              ) : null}
+            </div>
+          ) : user?.role === 'learner' && isEnrolled ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {course.progress?.next_lecture_id ? (
+                <button
+                  type="button"
+                  onClick={() => handleSelectLecture(course.progress.next_lecture_id)}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-blue-700 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-blue-800"
+                >
+                  Học tiếp <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setLeaveOpen(true)}
+                className="rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+              >
+                Rời khóa học
+              </button>
+            </div>
           ) : null}
         </div>
+
+        {user?.role === 'learner' && isEnrolled && course.progress ? (
+          <div className="mt-4 border-t border-slate-200 pt-4">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+              <span>
+                Tiến độ khóa học: bài giảng{' '}
+                <strong>
+                  {course.progress.completed_lectures}/{course.progress.total_lectures}
+                </strong>{' '}
+                · bài kiểm tra{' '}
+                <strong>
+                  {course.progress.completed_quizzes}/{course.progress.total_quizzes}
+                </strong>
+              </span>
+              <span className="font-semibold text-blue-800">
+                {course.progress.progress_percent}%
+              </span>
+            </div>
+            <div className="h-2.5 w-full overflow-hidden rounded bg-slate-200">
+              <div
+                className={`h-full transition-all ${course.progress.progress_percent === 100 ? 'bg-emerald-600' : 'bg-blue-700'}`}
+                style={{ width: `${course.progress.progress_percent}%` }}
+              />
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {user?.role === 'learner' && !isEnrolled ? (
@@ -221,10 +309,29 @@ export function CourseDetailPage() {
               <LecturesTab
                 courseId={courseId}
                 lectures={lectures}
+                quizzes={quizzes}
+                materials={materials}
                 isCourseTeacher={isCourseTeacher}
                 isEnrolled={isEnrolled}
                 userRole={user?.role}
+                initialLectureId={initialLectureId}
+                onSelectLecture={handleSelectLecture}
+                onOpenMaterialsTab={() => handleSelectTab('materials')}
                 onLecturesChanged={loadCourseDetail}
+                onEnrollRequest={handleEnroll}
+              />
+            ) : null}
+
+            {activeTab === 'materials' ? (
+              <MaterialsTab
+                courseId={courseId}
+                materials={materials}
+                lectures={lectures}
+                quizzes={quizzes}
+                isCourseTeacher={isCourseTeacher}
+                isEnrolled={isEnrolled}
+                userRole={user?.role}
+                onMaterialsChanged={loadCourseDetail}
                 onEnrollRequest={handleEnroll}
               />
             ) : null}
@@ -233,6 +340,7 @@ export function CourseDetailPage() {
               <QuizzesTab
                 courseId={courseId}
                 quizzes={quizzes}
+                lectures={lectures}
                 isCourseTeacher={isCourseTeacher}
                 isEnrolled={isEnrolled}
                 userRole={user?.role}
@@ -261,9 +369,9 @@ export function CourseDetailPage() {
               </Suspense>
             ) : null}
 
-            {activeTab === 'students' && (isCourseTeacher || user?.role === 'admin') ? (
+            {activeTab === 'students' && canManageCourse ? (
               <>
-                {isCourseTeacher && pending.length > 0 && (
+                {canManageCourse && pending.length > 0 && (
                   <section className="mb-5 rounded-lg border border-slate-300 bg-white p-5">
                     <h2 className="font-semibold">Yêu cầu vào lớp ({pending.length})</h2>
                     {pending.map((student) => (
@@ -290,7 +398,7 @@ export function CourseDetailPage() {
                 students={students}
                 lectures={lectures}
                 quizzes={quizzes}
-                onOpenVideo={() => handleSelectTab('video')}
+                onStudentsChanged={loadCourseDetail}
               />
               </>
             ) : null}
@@ -334,6 +442,36 @@ export function CourseDetailPage() {
           ) : null}
         </>
       )}
+
+      <Modal
+        isOpen={leaveOpen}
+        onClose={() => setLeaveOpen(false)}
+        title={isEnrolled ? 'Xác nhận rời khóa học' : 'Hủy yêu cầu tham gia lớp'}
+        maxWidth="max-w-md"
+      >
+        <p className="text-sm text-slate-700">
+          {isEnrolled
+            ? 'Bạn có chắc muốn rời khỏi khóa học này? Bạn sẽ cần xin giáo viên duyệt lại nếu muốn tham gia sau.'
+            : 'Bạn có chắc muốn hủy yêu cầu vào lớp đang chờ duyệt?'}
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setLeaveOpen(false)}
+            className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
+          >
+            Đóng
+          </button>
+          <button
+            type="button"
+            disabled={leaving}
+            onClick={handleLeaveCourse}
+            className="rounded-md bg-rose-700 px-4 py-2 text-sm font-medium text-white hover:bg-rose-800 disabled:opacity-60"
+          >
+            {leaving ? 'Đang xử lý...' : isEnrolled ? 'Rời lớp' : 'Hủy yêu cầu'}
+          </button>
+        </div>
+      </Modal>
     </div>
   );
 }

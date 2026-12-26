@@ -13,6 +13,12 @@ class User(db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     full_name = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(20), nullable=False, default="learner")
+    is_banned = db.Column(
+        db.Boolean, nullable=False, default=False, server_default=db.false()
+    )
+    session_version = db.Column(
+        db.Integer, nullable=False, default=1, server_default="1"
+    )
     created_at = db.Column(
         db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
     )
@@ -24,4 +30,5 @@ class User(db.Model):
             "email": self.email,
             "full_name": self.full_name,
             "role": self.role,
+            "is_banned": bool(self.is_banned),
         }
