@@ -44,4 +44,13 @@ export const lectureService = {
     const { data } = await httpClient.delete(`/lectures/${lectureId}/complete`);
     return data;
   },
+
+  async uploadImage(file) {
+    const formData = new FormData();
+    formData.append('file', file);
+    const { data } = await httpClient.post('/uploads/images', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return data;
+  },
 };

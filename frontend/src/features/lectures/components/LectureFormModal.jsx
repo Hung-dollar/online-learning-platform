@@ -1,7 +1,22 @@
-import { useState } from 'react';
+import {
+  Bold,
+  Code,
+  Eye,
+  Heading2,
+  ImagePlus,
+  Link2,
+  List,
+  Loader2,
+  PenLine,
+} from 'lucide-react';
+import { useRef, useState } from 'react';
 
 import { ErrorAlert } from '../../../shared/ui/ErrorAlert';
+import { MarkdownContent } from '../../../shared/ui/MarkdownContent';
 import { Modal } from '../../../shared/ui/Modal';
+import { lectureService } from '../services/lectureService';
+
+const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
 function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex }) {
   const isEditing = Boolean(initialLecture);
@@ -10,8 +25,95 @@ function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex 
   const [contentUrl, setContentUrl] = useState(initialLecture?.content_url || '');
   const [body, setBody] = useState(initialLecture?.body || '');
   const [orderIndex, setOrderIndex] = useState(initialLecture?.order_index || defaultOrderIndex);
+  const [editorTab, setEditorTab] = useState('write');
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
+
+  const textareaRef = useRef(null);
+  const fileInputRef = useRef(null);
+
+  const insertAtCursor = (snippet, cursorOffset = null) => {
+    const el = textareaRef.current;
+    if (!el) {
+      setBody((prev) => (prev ? `${prev}\n${snippet}` : snippet));
+      return;
+    }
+    const start = el.selectionStart ?? body.length;
+    const end = el.selectionEnd ?? body.length;
+    const next = `${body.slice(0, start)}${snippet}${body.slice(end)}`;
+    setBody(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const pos = cursorOffset !== null ? start + cursorOffset : start + snippet.length;
+      el.setSelectionRange(pos, pos);
+    });
+  };
+
+  const wrapSelection = (prefix, suffix, placeholder) => {
+    const el = textareaRef.current;
+    if (!el) {
+      insertAtCursor(`${prefix}${placeholder}${suffix}`);
+      return;
+    }
+    const start = el.selectionStart ?? body.length;
+    const end = el.selectionEnd ?? body.length;
+    const selected = body.slice(start, end) || placeholder;
+    const snippet = `${prefix}${selected}${suffix}`;
+    const next = `${body.slice(0, start)}${snippet}${body.slice(end)}`;
+    setBody(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + prefix.length, start + prefix.length + selected.length);
+    });
+  };
+
+  const uploadAndInsertImage = async (file) => {
+    if (!file) return;
+    setError(null);
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      setError('Chỉ hỗ trợ tệp ảnh PNG, JPG, GIF hoặc WebP');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Dung lượng ảnh không được vượt quá 5MB');
+      return;
+    }
+    setUploadingImage(true);
+    try {
+      const res = await lectureService.uploadImage(file);
+      const label = (file.name || 'Hình minh họa').replace(/\.[^.]+$/, '');
+      const needsLeadingNewline = body.length > 0 && !body.endsWith('\n');
+      insertAtCursor(`${needsLeadingNewline ? '\n' : ''}![${label}](${res.url})\n`);
+      setEditorTab('write');
+    } catch (err) {
+      setError(err);
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) {
+      await uploadAndInsertImage(file);
+    }
+  };
+
+  const handlePaste = async (e) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imageItem = items.find((item) => item.type.startsWith('image/'));
+    if (!imageItem) return;
+    const file = imageItem.getAsFile();
+    if (!file) return;
+    e.preventDefault();
+    await uploadAndInsertImage(file);
+  };
+
+  const handleInsertImageUrl = () => {
+    insertAtCursor('\n![Mô tả ảnh](https://example.com/image.png)\n', 3);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -91,6 +193,9 @@ function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex 
               onChange={(e) => setOrderIndex(e.target.value)}
               className="w-full rounded-md border border-slate-300 px-3.5 py-2.5 text-sm text-slate-950 outline-none transition-colors focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
             />
+            <p className="mt-1 text-xs text-slate-500">
+              Thay đổi thứ tự sẽ tự động đẩy các bài giảng khác lên/xuống.
+            </p>
           </div>
         </div>
 
@@ -111,17 +216,128 @@ function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex 
         ) : null}
 
         <div>
-          <label htmlFor="lecBody" className="mb-1.5 block text-sm font-medium text-slate-800">
-            Nội dung chi tiết / Ghi chú bài học
-          </label>
-          <textarea
-            id="lecBody"
-            rows={6}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            placeholder="Nhập nội dung bài giảng hoặc tóm tắt kiến thức trọng tâm..."
-            className="w-full rounded-md border border-slate-300 px-3.5 py-2.5 text-sm text-slate-950 placeholder:text-slate-400 outline-none transition-colors focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
-          />
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="lecBody" className="text-sm font-medium text-slate-800">
+              Nội dung bài học (hỗ trợ Markdown & chèn ảnh)
+            </label>
+            <div className="inline-flex rounded-md border border-slate-300 bg-slate-50 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setEditorTab('write')}
+                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium transition-colors ${
+                  editorTab === 'write'
+                    ? 'bg-white text-blue-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <PenLine className="h-3.5 w-3.5" /> Soạn thảo
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditorTab('preview')}
+                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium transition-colors ${
+                  editorTab === 'preview'
+                    ? 'bg-white text-blue-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Eye className="h-3.5 w-3.5" /> Xem trước
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-md border border-slate-300 focus-within:border-blue-700 focus-within:ring-2 focus-within:ring-blue-100">
+            <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50 px-2 py-1.5">
+              <button
+                type="button"
+                onClick={() => insertAtCursor('\n## Tiêu đề mục\n')}
+                title="Chèn tiêu đề"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
+              >
+                <Heading2 className="h-3.5 w-3.5" /> Tiêu đề
+              </button>
+              <button
+                type="button"
+                onClick={() => wrapSelection('**', '**', 'chữ đậm')}
+                title="In đậm"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
+              >
+                <Bold className="h-3.5 w-3.5" /> Đậm
+              </button>
+              <button
+                type="button"
+                onClick={() => insertAtCursor('\n- Ý thứ nhất\n- Ý thứ hai\n')}
+                title="Chèn danh sách"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
+              >
+                <List className="h-3.5 w-3.5" /> Danh sách
+              </button>
+              <button
+                type="button"
+                onClick={() => wrapSelection('`', '`', 'code')}
+                title="Chèn đoạn mã"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
+              >
+                <Code className="h-3.5 w-3.5" /> Code
+              </button>
+              <button
+                type="button"
+                onClick={handleInsertImageUrl}
+                title="Chèn ảnh bằng liên kết URL"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
+              >
+                <Link2 className="h-3.5 w-3.5" /> Ảnh URL
+              </button>
+              <button
+                type="button"
+                disabled={uploadingImage}
+                onClick={() => fileInputRef.current?.click()}
+                title="Tải ảnh trực tiếp từ máy tính (PNG, JPG, GIF, WebP ≤ 5MB)"
+                className="ml-auto inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-800 hover:bg-blue-100 disabled:opacity-60"
+              >
+                {uploadingImage ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Đang tải ảnh...
+                  </>
+                ) : (
+                  <>
+                    <ImagePlus className="h-3.5 w-3.5" /> Tải ảnh từ máy
+                  </>
+                )}
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/gif,image/webp"
+                className="hidden"
+                onChange={handleFileChange}
+              />
+            </div>
+
+            {editorTab === 'write' ? (
+              <textarea
+                ref={textareaRef}
+                id="lecBody"
+                rows={10}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                onPaste={handlePaste}
+                placeholder="Nhập nội dung bài giảng bằng Markdown (có thể dán trực tiếp ảnh từ clipboard hoặc bấm 'Tải ảnh từ máy')..."
+                className="block w-full border-0 bg-white px-3.5 py-2.5 text-sm text-slate-950 placeholder:text-slate-400 outline-none"
+              />
+            ) : (
+              <div className="min-h-[220px] bg-white p-4">
+                {body.trim() ? (
+                  <MarkdownContent content={body} />
+                ) : (
+                  <p className="text-sm italic text-slate-500">Chưa có nội dung để xem trước.</p>
+                )}
+              </div>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Mẹo: Hỗ trợ dán ảnh trực tiếp (Ctrl+V) vào khung soạn thảo. Định dạng PNG, JPG, GIF, WebP (tối đa 5MB).
+          </p>
         </div>
 
         <div className="flex justify-end gap-2.5 pt-2">
@@ -134,7 +350,7 @@ function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex 
           </button>
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || uploadingImage}
             className="rounded-md bg-blue-700 px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
           >
             {submitting ? 'Đang lưu...' : isEditing ? 'Lưu thay đổi' : 'Đăng bài giảng'}
@@ -157,6 +373,7 @@ export function LectureFormModal({
       isOpen={isOpen}
       onClose={onClose}
       title={initialLecture ? 'Chỉnh sửa bài giảng' : 'Thêm bài giảng mới'}
+      maxWidth="max-w-3xl"
     >
       {isOpen ? (
         <LectureFormBody

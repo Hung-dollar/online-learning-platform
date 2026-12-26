@@ -1,6 +1,7 @@
 import { CheckCircle2, Circle, ExternalLink, FileText, PlayCircle } from 'lucide-react';
 
 import { Badge } from '../../../shared/ui/Badge';
+import { MarkdownContent } from '../../../shared/ui/MarkdownContent';
 import { getYouTubeEmbedUrl, isDirectVideoUrl } from '../../../shared/utils/formatters';
 
 export function LectureViewer({
@@ -77,9 +78,7 @@ export function LectureViewer({
       ) : null}
 
       {lecture.body ? (
-        <div className="max-w-none text-sm leading-7 whitespace-pre-line text-slate-800">
-          {lecture.body}
-        </div>
+        <MarkdownContent content={lecture.body} />
       ) : (
         <p className="text-sm italic text-slate-600">Bài giảng này chưa có nội dung văn bản kèm theo.</p>
       )}

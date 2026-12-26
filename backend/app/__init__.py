@@ -26,6 +26,14 @@ def create_app():
     app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-secret-key")
     app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL")
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+    app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024
+    app.config["UPLOAD_DIR"] = os.getenv(
+        "UPLOAD_DIR",
+        os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "uploads",
+        ),
+    )
 
     # ---- Session Cookie bảo mật (D5) ----------------------------------------
     app.config["SESSION_COOKIE_HTTPONLY"] = True
@@ -116,6 +124,7 @@ def create_app():
     from app.courses.routes import courses_bp, users_bp
     from app.lectures.routes import lectures_bp
     from app.quizzes.routes import quizzes_bp
+    from app.uploads.routes import uploads_bp
     from app.discussions.reply_routes import replies
     from app.discussions.topic_routes import topics
     from app.video_calls.livekit_webhook import create_webhook
@@ -127,6 +136,7 @@ def create_app():
     app.register_blueprint(users_bp, url_prefix="/api/users")
     app.register_blueprint(lectures_bp, url_prefix="/api")
     app.register_blueprint(quizzes_bp, url_prefix="/api")
+    app.register_blueprint(uploads_bp, url_prefix="/api/uploads")
 
     tv3 = Blueprint("tv3", __name__, url_prefix="/api")
 

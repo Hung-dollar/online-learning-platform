@@ -1,11 +1,15 @@
 """Automated tests for Phase 2 features (Auth/Profile, Progress, Quiz CRUD/Review/Timer, Admin CRUD, Discussions moderation, Video history)."""
 
 from datetime import datetime, timedelta, timezone
+import io
 import os
 import sys
+import tempfile
 
+_test_upload_dir = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["SECRET_KEY"] = "test-phase2-secret"
+os.environ["UPLOAD_DIR"] = _test_upload_dir.name
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -488,8 +492,118 @@ with app.app_context():
         and sessions[0]["is_active"] is False,
     )
 
-    # ---- [7] Alembic Linear Head Check ---------------------------------------
-    print("\n[7] Alembic migration graph check")
+    # ---- [7] Lecture Reordering & Image Upload API -------------------------
+    print("\n[7] Lecture reordering & secure image upload")
+    c_ord = admin_c.post(
+        "/api/admin/courses",
+        json={"title": "Order Test Course", "description": "Testing order", "teacher_ids": [t1_id]},
+        headers={"X-CSRF-Token": admin_csrf},
+    ).get_json()["course"]["id"]
+    ol1 = t1_c.post(
+        f"/api/courses/{c_ord}/lectures",
+        json={"title": "L1", "content_type": "article", "body": "one"},
+        headers={"X-CSRF-Token": t1_csrf},
+    ).get_json()["lecture"]["id"]
+    ol2 = t1_c.post(
+        f"/api/courses/{c_ord}/lectures",
+        json={"title": "L2", "content_type": "article", "body": "two"},
+        headers={"X-CSRF-Token": t1_csrf},
+    ).get_json()["lecture"]["id"]
+    ol3 = t1_c.post(
+        f"/api/courses/{c_ord}/lectures",
+        json={"title": "L3", "content_type": "article", "body": "three"},
+        headers={"X-CSRF-Token": t1_csrf},
+    ).get_json()["lecture"]["id"]
+
+    # Move L2 -> position 1 => [L2:1, L1:2, L3:3]
+    r_mv1 = t1_c.put(
+        f"/api/lectures/{ol2}",
+        json={"order_index": 1},
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    seq1 = [
+        (x["id"], x["order_index"])
+        for x in t1_c.get(f"/api/courses/{c_ord}/lectures").get_json()["lectures"]
+    ]
+    check(
+        "Moving lecture 2->1 shifts sibling down without duplicates",
+        r_mv1.status_code == 200 and seq1 == [(ol2, 1), (ol1, 2), (ol3, 3)],
+    )
+
+    # Move L2 (currently at 1) -> position 3 => [L1:1, L3:2, L2:3]
+    r_mv2 = t1_c.put(
+        f"/api/lectures/{ol2}",
+        json={"order_index": 3},
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    seq2 = [
+        (x["id"], x["order_index"])
+        for x in t1_c.get(f"/api/courses/{c_ord}/lectures").get_json()["lectures"]
+    ]
+    check(
+        "Moving lecture 1->3 shifts siblings up without duplicates",
+        r_mv2.status_code == 200 and seq2 == [(ol1, 1), (ol3, 2), (ol2, 3)],
+    )
+
+    # Delete middle lecture (L3 at 2) => [L1:1, L2:2]
+    r_del_mid = t1_c.delete(
+        f"/api/lectures/{ol3}",
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    seq3 = [
+        (x["id"], x["order_index"])
+        for x in t1_c.get(f"/api/courses/{c_ord}/lectures").get_json()["lectures"]
+    ]
+    check(
+        "Deleting middle lecture compacts order_index to 1..N",
+        r_del_mid.status_code == 200 and seq3 == [(ol1, 1), (ol2, 2)],
+    )
+
+    # Image upload security checks
+    valid_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    r_up_ok = t1_c.post(
+        "/api/uploads/images",
+        data={"file": (io.BytesIO(valid_png), "diagram.png")},
+        content_type="multipart/form-data",
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    up_json = r_up_ok.get_json() or {}
+    check(
+        "Teacher uploads valid PNG -> 201 with /api/uploads/images/ url",
+        r_up_ok.status_code == 201
+        and up_json.get("url", "").startswith("/api/uploads/images/")
+        and up_json.get("filename", "").endswith(".png"),
+    )
+
+    r_get_img = l1_c.get(up_json.get("url", "/api/uploads/images/missing.png"))
+    check(
+        "Authenticated learner fetches uploaded PNG with nosniff",
+        r_get_img.status_code == 200
+        and r_get_img.headers.get("X-Content-Type-Options") == "nosniff",
+    )
+    r_get_img.close()
+
+    r_up_svg = t1_c.post(
+        "/api/uploads/images",
+        data={"file": (io.BytesIO(b"<svg><script>alert(1)</script></svg>"), "bad.svg")},
+        content_type="multipart/form-data",
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    check_d8("Reject SVG upload -> 400 BAD_REQUEST", r_up_svg, 400, "BAD_REQUEST")
+
+    r_up_learner = l1_c.post(
+        "/api/uploads/images",
+        data={"file": (io.BytesIO(valid_png), "hack.png")},
+        content_type="multipart/form-data",
+        headers={"X-CSRF-Token": l1_csrf},
+    )
+    check_d8("Learner cannot upload image -> 403 FORBIDDEN", r_up_learner, 403, "FORBIDDEN")
+
+    r_trav = l1_c.get("/api/uploads/images/..%2F..%2Frun.py")
+    check("Reject path traversal filename -> 404", r_trav.status_code == 404)
+
+    # ---- [8] Alembic Linear Head Check ---------------------------------------
+    print("\n[8] Alembic migration graph check")
     mig_dir = os.path.join(os.path.dirname(__file__), "..", "migrations")
     sd = ScriptDirectory(mig_dir)
     check(
@@ -497,6 +611,7 @@ with app.app_context():
         sd.get_heads() == ["006_quiz_timer_and_moderation"],
     )
 
+    _test_upload_dir.cleanup()
     print(f"\n{'=' * 50}")
     print(f"  PASSED: {passed}  |  FAILED: {failed}")
     print(f"{'=' * 50}")

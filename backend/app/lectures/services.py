@@ -84,6 +84,30 @@ def _validate_content_url(content_type: str, raw_url):
     return content_url, None
 
 
+def _apply_lecture_order(
+    course_id: int, target: Lecture | None, desired_pos: int | None
+) -> None:
+    """Sắp xếp lại order_index liên tiếp 1..N, tự đẩy các bài khác lên/xuống."""
+    lectures = (
+        Lecture.query.filter_by(course_id=course_id)
+        .order_by(Lecture.order_index.asc(), Lecture.id.asc())
+        .all()
+    )
+    if target is not None:
+        others = [lec for lec in lectures if lec.id != target.id]
+        if desired_pos is None:
+            pos = len(others) + 1
+        else:
+            pos = max(1, min(desired_pos, len(others) + 1))
+        others.insert(pos - 1, target)
+        ordered = others
+    else:
+        ordered = lectures
+
+    for idx, lec in enumerate(ordered, start=1):
+        lec.order_index = idx
+
+
 def list_course_lectures(course_id: int, user):
     """Lấy danh sách bài giảng trong khóa học theo thứ tự tăng dần."""
     course = db.session.get(Course, course_id)
@@ -151,27 +175,28 @@ def create_lecture(course_id: int, data: dict):
         return None, "BAD_REQUEST", err, 400
 
     raw_order = data.get("order_index")
-    if raw_order is None or raw_order == "":
-        max_order = (
-            db.session.query(func.max(Lecture.order_index))
-            .filter(Lecture.course_id == course_id)
-            .scalar()
-        )
-        order_index = (max_order or 0) + 1
-    else:
-        order_index, err = _parse_positive_int(raw_order, "order_index")
+    parsed_order = None
+    if raw_order is not None and raw_order != "":
+        parsed_order, err = _parse_positive_int(raw_order, "order_index")
         if err:
             return None, "BAD_REQUEST", err, 400
 
+    max_order = (
+        db.session.query(func.max(Lecture.order_index))
+        .filter(Lecture.course_id == course_id)
+        .scalar()
+    )
     lecture = Lecture(
         course_id=course_id,
         title=title,
         content_type=content_type,
         content_url=content_url,
         body=body,
-        order_index=order_index,
+        order_index=(max_order or 0) + 1,
     )
     db.session.add(lecture)
+    db.session.flush()
+    _apply_lecture_order(course_id, lecture, parsed_order)
     db.session.commit()
     return lecture.to_dict(include_content=True), None, None, 201
 
@@ -215,19 +240,22 @@ def update_lecture(lecture_id: int, data: dict, user):
     if err:
         return None, "BAD_REQUEST", err, 400
 
-    order_index = lecture.order_index
+    parsed_order = None
+    reorder = False
     if "order_index" in data and data.get("order_index") is not None:
-        order_index, err = _parse_positive_int(
+        parsed_order, err = _parse_positive_int(
             data.get("order_index"), "order_index"
         )
         if err:
             return None, "BAD_REQUEST", err, 400
+        reorder = True
 
     lecture.title = title
     lecture.content_type = content_type
     lecture.content_url = content_url
     lecture.body = body
-    lecture.order_index = order_index
+    if reorder:
+        _apply_lecture_order(lecture.course_id, lecture, parsed_order)
     db.session.commit()
 
     return lecture.to_dict(include_content=True), None, None, 200
@@ -247,7 +275,10 @@ def delete_lecture(lecture_id: int, user):
             403,
         )
 
+    course_id = lecture.course_id
     db.session.delete(lecture)
+    db.session.flush()
+    _apply_lecture_order(course_id, None, None)
     db.session.commit()
     return {"message": "Đã xóa bài giảng"}, None, None, 200
 
