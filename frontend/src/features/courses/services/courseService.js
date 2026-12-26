@@ -8,6 +8,7 @@ function normalizeCourseDetail(data) {
     course,
     lectures: data.lectures ?? course.lectures ?? [],
     quizzes: data.quizzes ?? course.quizzes ?? [],
+    materials: data.materials ?? course.materials ?? [],
     pending_students: data.pending_students ?? [],
     students: data.students ?? course.students ?? [],
   };

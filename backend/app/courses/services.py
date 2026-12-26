@@ -12,7 +12,7 @@ from app.admin.models import AuditLog
 from app.auth.models import User
 from app.core.database import db
 from app.courses.models import Course, CourseTeacher, Enrollment, EnrollmentRequest
-from app.lectures.models import Lecture, LectureCompletion
+from app.lectures.models import CourseMaterial, Lecture, LectureCompletion
 from app.quizzes.models import Quiz, QuizAttempt, QuizQuestion
 
 
@@ -505,10 +505,20 @@ def get_course_detail(course_id: int, user):
         "progress": progress,
     }
 
+    serialized_materials = []
+    if can_view_content:
+        material_rows = (
+            CourseMaterial.query.filter_by(course_id=course_id)
+            .order_by(CourseMaterial.chapter.asc(), CourseMaterial.id.asc())
+            .all()
+        )
+        serialized_materials = [m.to_dict() for m in material_rows]
+
     payload = {
         "course": course_summary,
         "lectures": serialized_lectures,
         "quizzes": serialized_quizzes,
+        "materials": serialized_materials,
     }
     if is_teacher:
         pending = (

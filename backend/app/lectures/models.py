@@ -60,3 +60,52 @@ class LectureCompletion(db.Model):
     completed_at = db.Column(
         db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
     )
+
+
+class CourseMaterial(db.Model):
+    """Slide PDF / tài liệu đính kèm theo từng chương của khóa học (Rev 009)."""
+
+    __tablename__ = "course_materials"
+
+    id = db.Column(db.Integer, primary_key=True)
+    course_id = db.Column(
+        db.Integer,
+        db.ForeignKey("courses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    title = db.Column(db.String(255), nullable=False)
+    chapter = db.Column(db.String(255), nullable=False, default="", server_default="")
+    file_url = db.Column(db.String(1024), nullable=False)
+    file_name = db.Column(db.String(255), nullable=False, default="")
+    file_size = db.Column(db.Integer, nullable=False, default=0)
+    uploaded_by = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = db.Column(
+        db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+
+    def to_dict(self):
+        created = self.created_at
+        if created is not None:
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            else:
+                created = created.astimezone(timezone.utc)
+            created_str = created.isoformat().replace("+00:00", "Z")
+        else:
+            created_str = None
+        return {
+            "id": self.id,
+            "course_id": self.course_id,
+            "title": self.title,
+            "chapter": self.chapter or "",
+            "file_url": self.file_url,
+            "file_name": self.file_name or "",
+            "file_size": int(self.file_size or 0),
+            "uploaded_by": self.uploaded_by,
+            "created_at": created_str,
+        }

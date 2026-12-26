@@ -1,4 +1,4 @@
-"""Image upload & serving API for rich lecture content (Markdown)."""
+"""Image & PDF material upload/serving API for rich lectures and course handouts."""
 
 import re
 import uuid
@@ -12,7 +12,9 @@ from app.courses.services import error_response
 uploads_bp = Blueprint("uploads", __name__)
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_PDF_BYTES = 20 * 1024 * 1024
 SAFE_FILENAME_RE = re.compile(r"^[a-f0-9]{32}\.(png|jpg|gif|webp)$")
+SAFE_PDF_FILENAME_RE = re.compile(r"^[a-f0-9]{32}\.pdf$")
 
 
 def _detect_image_extension(data: bytes) -> str | None:
@@ -32,6 +34,12 @@ def _get_upload_dir() -> Path:
     upload_dir = Path(current_app.config["UPLOAD_DIR"])
     upload_dir.mkdir(parents=True, exist_ok=True)
     return upload_dir
+
+
+def _get_materials_dir() -> Path:
+    materials_dir = _get_upload_dir() / "materials"
+    materials_dir.mkdir(parents=True, exist_ok=True)
+    return materials_dir
 
 
 @uploads_bp.route("/images", methods=["POST"])
@@ -76,6 +84,65 @@ def serve_image(filename):
 
     upload_dir = _get_upload_dir()
     response = send_from_directory(upload_dir, filename)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return response
+
+
+@uploads_bp.route("/materials", methods=["POST"])
+@login_required
+@require_role("teacher", "admin")
+def upload_material_pdf():
+    upload = request.files.get("file")
+    if upload is None or not upload.filename:
+        return error_response("BAD_REQUEST", "Vui lòng chọn một tệp PDF để tải lên", 400)
+
+    data = upload.read(MAX_PDF_BYTES + 1)
+    if not data:
+        return error_response("BAD_REQUEST", "Tệp tài liệu rỗng", 400)
+    if len(data) > MAX_PDF_BYTES:
+        return error_response(
+            "BAD_REQUEST", "Dung lượng tệp PDF vượt quá giới hạn 20MB", 400
+        )
+    if not data.startswith(b"%PDF-"):
+        return error_response(
+            "BAD_REQUEST",
+            "Tệp không phải định dạng PDF hợp lệ (chỉ chấp nhận application/pdf)",
+            400,
+        )
+
+    filename = f"{uuid.uuid4().hex}.pdf"
+    target = _get_materials_dir() / filename
+    target.write_bytes(data)
+
+    original_name = Path(upload.filename).name[:255]
+    return (
+        jsonify(
+            {
+                "url": f"/api/uploads/materials/{filename}",
+                "filename": filename,
+                "original_name": original_name,
+                "file_size": len(data),
+            }
+        ),
+        201,
+    )
+
+
+@uploads_bp.route("/materials/<filename>", methods=["GET"])
+@login_required
+def serve_material_pdf(filename):
+    if not SAFE_PDF_FILENAME_RE.match(filename):
+        abort(404)
+
+    materials_dir = _get_materials_dir()
+    as_attachment = request.args.get("download") == "1"
+    response = send_from_directory(
+        materials_dir,
+        filename,
+        mimetype="application/pdf",
+        as_attachment=as_attachment,
+    )
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "public, max-age=86400"
     return response

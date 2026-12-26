@@ -759,13 +759,101 @@ with app.app_context():
     )
     check_d8("Submit overdue quiz -> 409 QUIZ_CLOSED", r_sub_closed, 409, "QUIZ_CLOSED")
 
-    # ---- [9] Alembic Linear Head Check ---------------------------------------
-    print("\n[9] Alembic migration graph check")
+    # ---- [9] Course Materials / PDF Slide Handouts -------------------------
+    print("\n[9] Course materials & PDF upload API")
+    valid_pdf = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"
+    r_pdf_ok = t1_c.post(
+        "/api/uploads/materials",
+        data={"file": (io.BytesIO(valid_pdf), "slide_ch1.pdf")},
+        content_type="multipart/form-data",
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    pdf_json = r_pdf_ok.get_json() or {}
+    check(
+        "Teacher uploads valid PDF -> 201 with /api/uploads/materials/ url",
+        r_pdf_ok.status_code == 201
+        and pdf_json.get("url", "").startswith("/api/uploads/materials/")
+        and pdf_json.get("filename", "").endswith(".pdf"),
+    )
+
+    r_pdf_fake = t1_c.post(
+        "/api/uploads/materials",
+        data={"file": (io.BytesIO(b"<html>bad</html>"), "fake.pdf")},
+        content_type="multipart/form-data",
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    check_d8("Reject fake non-PDF upload -> 400 BAD_REQUEST", r_pdf_fake, 400, "BAD_REQUEST")
+
+    r_pdf_learner = l1_c.post(
+        "/api/uploads/materials",
+        data={"file": (io.BytesIO(valid_pdf), "hack.pdf")},
+        content_type="multipart/form-data",
+        headers={"X-CSRF-Token": l1_csrf},
+    )
+    check_d8("Learner cannot upload PDF -> 403 FORBIDDEN", r_pdf_learner, 403, "FORBIDDEN")
+
+    r_get_pdf = l1_c.get(pdf_json.get("url", "/api/uploads/materials/missing.pdf") + "?download=1")
+    check(
+        "Authenticated learner fetches PDF with nosniff & attachment",
+        r_get_pdf.status_code == 200
+        and r_get_pdf.headers.get("X-Content-Type-Options") == "nosniff"
+        and "attachment" in (r_get_pdf.headers.get("Content-Disposition") or ""),
+    )
+    r_get_pdf.close()
+
+    r_pdf_trav = l1_c.get("/api/uploads/materials/..%2F..%2Frun.py")
+    check("Reject PDF path traversal -> 404", r_pdf_trav.status_code == 404)
+
+    r_mat_add = t1_c.post(
+        f"/api/courses/{c1_id}/materials",
+        json={
+            "title": "Slide Chương 1",
+            "chapter": "Chương 1: Kiến trúc",
+            "file_url": pdf_json.get("url"),
+            "file_name": "slide_ch1.pdf",
+            "file_size": len(valid_pdf),
+        },
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    mat_id = (r_mat_add.get_json() or {}).get("material", {}).get("id")
+    check("Teacher creates course material -> 201", r_mat_add.status_code == 201 and bool(mat_id))
+
+    check(
+        "Teacher 2 cannot add material to Course 1 -> 403",
+        t2_c.post(
+            f"/api/courses/{c1_id}/materials",
+            json={"title": "IDOR", "file_url": pdf_json.get("url")},
+            headers={"X-CSRF-Token": t2_csrf},
+        ).status_code == 403,
+    )
+    check(
+        "Enrolled learner lists materials via GET /courses/<id>/materials -> 200",
+        len((l1_c.get(f"/api/courses/{c1_id}/materials").get_json() or {}).get("materials", [])) == 1,
+    )
+    check(
+        "GET /courses/<id> includes materials for enrolled learner",
+        len((l1_c.get(f"/api/courses/{c1_id}").get_json() or {}).get("materials", [])) == 1,
+    )
+    check(
+        "Unenrolled learner blocked from GET /materials -> 403",
+        l2_c.get(f"/api/courses/{c_ord}/materials").status_code == 403,
+    )
+    check(
+        "Teacher 2 cannot delete Course 1 material -> 403",
+        t2_c.delete(f"/api/materials/{mat_id}", headers={"X-CSRF-Token": t2_csrf}).status_code == 403,
+    )
+    check(
+        "Teacher 1 deletes Course 1 material -> 200",
+        t1_c.delete(f"/api/materials/{mat_id}", headers={"X-CSRF-Token": t1_csrf}).status_code == 200,
+    )
+
+    # ---- [10] Alembic Linear Head Check --------------------------------------
+    print("\n[10] Alembic migration graph check")
     mig_dir = os.path.join(os.path.dirname(__file__), "..", "migrations")
     sd = ScriptDirectory(mig_dir)
     check(
-        "Single head is '008_quiz_chapter_and_due_date'",
-        sd.get_heads() == ["008_quiz_chapter_and_due_date"],
+        "Single head is '009_course_materials'",
+        sd.get_heads() == ["009_course_materials"],
     )
 
     _test_upload_dir.cleanup()

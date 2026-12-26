@@ -4,6 +4,7 @@ import {
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
+  FileDown,
   MessageSquare,
   Users,
   Video,
@@ -20,6 +21,7 @@ import { useToast } from '../../../shared/ui/toastContext';
 import { useAuth } from '../../auth/context/authContext';
 import { DiscussionsTab } from '../../discussions/DiscussionsTab';
 import { LecturesTab } from '../../lectures/components/LecturesTab';
+import { MaterialsTab } from '../../lectures/components/MaterialsTab';
 import { QuizzesTab } from '../../quizzes/components/QuizzesTab';
 import { TeacherStudentsTab } from '../../teacher/TeacherStudentsTab';
 import { courseService } from '../services/courseService';
@@ -29,9 +31,9 @@ const VideoCallTab = lazy(() =>
   import('../../video_calls/VideoCallTab').then((m) => ({ default: m.VideoCallTab })),
 );
 
-const TAB_IDS = ['lectures', 'quizzes', 'discussions', 'video', 'students'];
-// Luồng học tập chuẩn trên trang chi tiết: Bài giảng -> Bài kiểm tra -> Thảo luận -> Phòng học video
-const LEARNING_FLOW = ['lectures', 'quizzes', 'discussions', 'video'];
+const TAB_IDS = ['lectures', 'materials', 'quizzes', 'discussions', 'video', 'students'];
+// Luồng học tập chuẩn trên trang chi tiết: Bài giảng -> Slide bài giảng -> Bài kiểm tra -> Thảo luận -> Phòng học video
+const LEARNING_FLOW = ['lectures', 'materials', 'quizzes', 'discussions', 'video'];
 
 export function CourseDetailPage() {
   const { courseId } = useParams();
@@ -154,6 +156,7 @@ export function CourseDetailPage() {
   const course = detail?.course || {};
   const lectures = detail?.lectures || [];
   const quizzes = detail?.quizzes || [];
+  const materials = detail?.materials || [];
   const pending = detail?.pending_students || [];
   const students = detail?.students || [];
 
@@ -164,6 +167,7 @@ export function CourseDetailPage() {
 
   const tabs = [
     { id: 'lectures', label: 'Bài giảng', count: lectures.length, icon: BookOpen },
+    { id: 'materials', label: 'Slide bài giảng', count: materials.length, icon: FileDown },
     { id: 'quizzes', label: 'Bài kiểm tra', count: quizzes.length, icon: ClipboardCheck },
     { id: 'discussions', label: 'Thảo luận', icon: MessageSquare },
     { id: 'video', label: 'Phòng học Video', icon: Video },
@@ -301,12 +305,28 @@ export function CourseDetailPage() {
                 courseId={courseId}
                 lectures={lectures}
                 quizzes={quizzes}
+                materials={materials}
                 isCourseTeacher={isCourseTeacher}
                 isEnrolled={isEnrolled}
                 userRole={user?.role}
                 initialLectureId={initialLectureId}
                 onSelectLecture={handleSelectLecture}
+                onOpenMaterialsTab={() => handleSelectTab('materials')}
                 onLecturesChanged={loadCourseDetail}
+                onEnrollRequest={handleEnroll}
+              />
+            ) : null}
+
+            {activeTab === 'materials' ? (
+              <MaterialsTab
+                courseId={courseId}
+                materials={materials}
+                lectures={lectures}
+                quizzes={quizzes}
+                isCourseTeacher={isCourseTeacher}
+                isEnrolled={isEnrolled}
+                userRole={user?.role}
+                onMaterialsChanged={loadCourseDetail}
                 onEnrollRequest={handleEnroll}
               />
             ) : null}

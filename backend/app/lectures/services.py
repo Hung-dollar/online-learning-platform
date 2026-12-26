@@ -1,7 +1,10 @@
 """Lectures business logic & validation – Contract 1 & 3 (TV2)."""
 
+import re
+from pathlib import Path
 from urllib.parse import urlsplit
 
+from flask import current_app
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
@@ -13,9 +16,10 @@ from app.courses.services import (
     compute_course_progress,
     is_enrolled_learner,
 )
-from app.lectures.models import Lecture, LectureCompletion
+from app.lectures.models import CourseMaterial, Lecture, LectureCompletion
 
 ALLOWED_CONTENT_TYPES = frozenset({"video", "article"})
+LOCAL_MATERIAL_URL_RE = re.compile(r"^/api/uploads/materials/([a-f0-9]{32}\.pdf)$")
 
 
 def _validate_http_url(url: str) -> bool:
@@ -454,3 +458,113 @@ def set_lecture_completion(lecture_id: int, user, completed: bool):
         None,
         200,
     )
+
+
+def list_course_materials(course_id: int, user):
+    """Lấy danh sách slide PDF / tài liệu đính kèm của khóa học."""
+    course = db.session.get(Course, course_id)
+    if not course:
+        return None, "NOT_FOUND", "Không tìm thấy khóa học", 404
+
+    if not can_access_course_content(user, course_id):
+        return (
+            None,
+            "FORBIDDEN",
+            "Bạn cần đăng ký khóa học để xem tài liệu này",
+            403,
+        )
+
+    materials = (
+        CourseMaterial.query.filter_by(course_id=course_id)
+        .order_by(CourseMaterial.chapter.asc(), CourseMaterial.id.asc())
+        .all()
+    )
+    return [m.to_dict() for m in materials], None, None, 200
+
+
+def create_course_material(course_id: int, data: dict, user):
+    """Thêm tài liệu / slide PDF vào khóa học (Teacher phụ trách / Admin)."""
+    course = db.session.get(Course, course_id)
+    if not course:
+        return None, "NOT_FOUND", "Không tìm thấy khóa học", 404
+
+    raw_title = data.get("title")
+    if not isinstance(raw_title, str) or not raw_title.strip():
+        return None, "BAD_REQUEST", "Tiêu đề tài liệu là bắt buộc", 400
+    title = raw_title.strip()
+    if len(title) > 255:
+        return None, "BAD_REQUEST", "Tiêu đề tài liệu không được vượt quá 255 ký tự", 400
+
+    chapter, err = _validate_chapter(data.get("chapter", ""))
+    if err:
+        return None, "BAD_REQUEST", err, 400
+
+    raw_url = data.get("file_url")
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        return None, "BAD_REQUEST", "Đường dẫn tài liệu (file_url) là bắt buộc", 400
+    file_url = raw_url.strip()
+    if len(file_url) > 1024 or not (
+        LOCAL_MATERIAL_URL_RE.match(file_url) or _validate_http_url(file_url)
+    ):
+        return (
+            None,
+            "BAD_REQUEST",
+            "file_url phải là tệp PDF đã tải lên hoặc liên kết http:// / https:// hợp lệ",
+            400,
+        )
+
+    raw_name = data.get("file_name", "")
+    file_name = raw_name.strip()[:255] if isinstance(raw_name, str) else ""
+
+    raw_size = data.get("file_size", 0)
+    if isinstance(raw_size, bool) or not isinstance(raw_size, int) or raw_size < 0:
+        file_size = 0
+    else:
+        file_size = raw_size
+
+    material = CourseMaterial(
+        course_id=course_id,
+        title=title,
+        chapter=chapter,
+        file_url=file_url,
+        file_name=file_name,
+        file_size=file_size,
+        uploaded_by=user.id if user else None,
+    )
+    db.session.add(material)
+    db.session.commit()
+    return material.to_dict(), None, None, 201
+
+
+def delete_course_material(material_id: int, user):
+    """Xóa tài liệu / slide PDF khỏi khóa học (kèm xóa file cục bộ nếu không còn tham chiếu)."""
+    material = db.session.get(CourseMaterial, material_id)
+    if not material:
+        return None, "NOT_FOUND", "Không tìm thấy tài liệu", 404
+
+    if not can_manage_course(user, material.course_id):
+        return (
+            None,
+            "FORBIDDEN",
+            "Không có quyền xóa tài liệu thuộc khóa học này",
+            403,
+        )
+
+    file_url = material.file_url
+    db.session.delete(material)
+    db.session.commit()
+
+    match = LOCAL_MATERIAL_URL_RE.match(file_url or "")
+    if match:
+        still_used = (
+            CourseMaterial.query.filter_by(file_url=file_url).first() is not None
+        )
+        if not still_used:
+            target = Path(current_app.config["UPLOAD_DIR"]) / "materials" / match.group(1)
+            try:
+                if target.exists():
+                    target.unlink()
+            except OSError:
+                pass
+
+    return {"message": "Đã xóa tài liệu"}, None, None, 200

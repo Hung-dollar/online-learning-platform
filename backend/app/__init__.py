@@ -26,7 +26,7 @@ def create_app():
     app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-secret-key")
     app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL")
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-    app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024
+    app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
     app.config["UPLOAD_DIR"] = os.getenv(
         "UPLOAD_DIR",
         os.path.join(
@@ -63,7 +63,7 @@ def create_app():
         from app.courses.models import CourseTeacher  # noqa: F401
         from app.courses.models import Enrollment  # noqa: F401
         from app.courses.models import EnrollmentRequest  # noqa: F401
-        from app.lectures.models import Lecture, LectureCompletion  # noqa: F401
+        from app.lectures.models import CourseMaterial, Lecture, LectureCompletion  # noqa: F401
         from app.quizzes.models import Quiz, QuizAttempt, QuizQuestion  # noqa: F401
         from app.discussions.discussion_models import Discussion, DiscussionReply  # noqa: F401
         from app.video_calls.video_session import VideoSession  # noqa: F401

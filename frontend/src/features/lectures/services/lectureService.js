@@ -60,4 +60,23 @@ export const lectureService = {
     });
     return { lectures: data.lectures || [] };
   },
+
+  async uploadMaterialPdf(file) {
+    const formData = new FormData();
+    formData.append('file', file);
+    const { data } = await httpClient.post('/uploads/materials', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return data;
+  },
+
+  async createMaterial(courseId, payload) {
+    const { data } = await httpClient.post(`/courses/${courseId}/materials`, payload);
+    return { material: data.material || data };
+  },
+
+  async deleteMaterial(materialId) {
+    const { data } = await httpClient.delete(`/materials/${materialId}`);
+    return data;
+  },
 };
