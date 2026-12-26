@@ -458,6 +458,20 @@ export function QuizTakePage() {
             </Link>
           </div>
         </div>
+      ) : !isTeacherOrAdmin && quizClosedMsg && !attemptId ? (
+        <div className="mx-auto max-w-2xl rounded-lg border border-slate-300 bg-white p-8 text-center">
+          <h2 className="text-xl font-semibold text-slate-950">Bài kiểm tra đã đóng</h2>
+          <p className="mt-2 text-sm text-slate-600">
+            Đã quá hạn nộp nên không thể bắt đầu lượt làm bài mới. Bạn có thể xem lại các lượt đã
+            nộp trong tab Bài kiểm tra của khóa học.
+          </p>
+          <Link
+            to={`/courses/${courseId}?tab=quizzes`}
+            className="mt-5 inline-flex items-center gap-2 rounded-md bg-blue-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-800"
+          >
+            Quay về khóa học
+          </Link>
+        </div>
       ) : learnerReadyToStart ? (
         <div className="mx-auto max-w-2xl rounded-lg border border-slate-300 bg-white p-8 text-center">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-md border border-blue-200 bg-blue-50 text-blue-700">

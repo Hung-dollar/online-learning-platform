@@ -1,5 +1,6 @@
-import { BookOpen, Edit3, Trash2 } from 'lucide-react';
+import { BookOpen, Edit3, MessageSquare, Trash2, Video } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import { ErrorAlert } from '../../../shared/ui/ErrorAlert';
 import { Modal } from '../../../shared/ui/Modal';
@@ -121,7 +122,21 @@ export function AdminCoursesPanel({ courses = [], users = [], onChanged }) {
                     {course.lecture_count ?? 0} bài · {course.quiz_count ?? 0} quiz
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <div className="inline-flex items-center gap-1.5">
+                    <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                      <Link
+                        to={`/courses/${course.id}?tab=discussions`}
+                        className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-800 hover:border-blue-400 hover:bg-blue-50 hover:text-blue-800"
+                        title="Quản lý thảo luận khóa học"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" /> Thảo luận
+                      </Link>
+                      <Link
+                        to={`/courses/${course.id}?tab=video`}
+                        className="inline-flex items-center gap-1 rounded border border-blue-300 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-800 hover:bg-blue-100"
+                        title="Vào phòng học trực tuyến"
+                      >
+                        <Video className="h-3.5 w-3.5" /> Video
+                      </Link>
                       <button
                         type="button"
                         onClick={() => openEdit(course)}

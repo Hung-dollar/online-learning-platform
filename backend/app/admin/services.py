@@ -3,16 +3,20 @@
 Tạo/sửa/xóa khóa học, nâng quyền user (kèm dọn dữ liệu mồ côi), ghi audit log.
 """
 
+from collections import defaultdict
+from datetime import timezone
 import math
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 
 from app.admin.models import AuditLog
 from app.auth.models import User
 from app.core.database import db
 from app.courses.models import Course, CourseTeacher, Enrollment, EnrollmentRequest
+from app.discussions.discussion_models import Discussion, DiscussionReply
 from app.lectures.models import CourseMaterial, Lecture
-from app.quizzes.models import QuizAttempt
+from app.quizzes.models import Quiz, QuizAttempt
+from app.video_calls.video_session import VideoSession
 
 
 def _normalize_teacher_ids(teacher_ids) -> list[int]:
@@ -284,3 +288,243 @@ def get_audit_logs(q: str | None = None, page: int | None = None, limit: int | N
         "total_pages": math.ceil(total / safe_limit) if total > 0 else 1,
     }
     return [log.to_dict() for log in items], pagination
+
+
+def _format_utc(dt) -> str | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat()
+
+
+def get_admin_overview() -> dict:
+    """Tổng hợp số liệu toàn hệ thống cho trang Dashboard Quản trị viên."""
+    role_counts = dict(
+        db.session.query(User.role, func.count(User.id))
+        .group_by(User.role)
+        .all()
+    )
+    total_users = int(sum(role_counts.values()))
+    courses = Course.query.order_by(Course.id.asc()).all()
+    course_ids = [c.id for c in courses]
+
+    teachers_map: dict[int, list[dict]] = defaultdict(list)
+    if course_ids:
+        for cid, uid, full_name in (
+            db.session.query(CourseTeacher.course_id, User.id, User.full_name)
+            .join(User, User.id == CourseTeacher.user_id)
+            .filter(CourseTeacher.course_id.in_(course_ids))
+            .order_by(User.id.asc())
+            .all()
+        ):
+            teachers_map[cid].append({"id": uid, "full_name": full_name})
+
+    student_counts = (
+        dict(
+            db.session.query(Enrollment.course_id, func.count(Enrollment.user_id))
+            .filter(Enrollment.course_id.in_(course_ids))
+            .group_by(Enrollment.course_id)
+            .all()
+        )
+        if course_ids
+        else {}
+    )
+    pending_counts = (
+        dict(
+            db.session.query(
+                EnrollmentRequest.course_id, func.count(EnrollmentRequest.user_id)
+            )
+            .filter(EnrollmentRequest.course_id.in_(course_ids))
+            .group_by(EnrollmentRequest.course_id)
+            .all()
+        )
+        if course_ids
+        else {}
+    )
+    lecture_counts = (
+        dict(
+            db.session.query(Lecture.course_id, func.count(Lecture.id))
+            .filter(Lecture.course_id.in_(course_ids))
+            .group_by(Lecture.course_id)
+            .all()
+        )
+        if course_ids
+        else {}
+    )
+    quiz_counts = (
+        dict(
+            db.session.query(Quiz.course_id, func.count(Quiz.id))
+            .filter(Quiz.course_id.in_(course_ids))
+            .group_by(Quiz.course_id)
+            .all()
+        )
+        if course_ids
+        else {}
+    )
+    discussion_counts = (
+        dict(
+            db.session.query(Discussion.course_id, func.count(Discussion.id))
+            .filter(Discussion.course_id.in_(course_ids))
+            .group_by(Discussion.course_id)
+            .all()
+        )
+        if course_ids
+        else {}
+    )
+    video_total_counts = (
+        dict(
+            db.session.query(VideoSession.course_id, func.count(VideoSession.id))
+            .filter(VideoSession.course_id.in_(course_ids))
+            .group_by(VideoSession.course_id)
+            .all()
+        )
+        if course_ids
+        else {}
+    )
+    video_active_counts = (
+        dict(
+            db.session.query(VideoSession.course_id, func.count(VideoSession.id))
+            .filter(
+                VideoSession.course_id.in_(course_ids),
+                VideoSession.ended_at.is_(None),
+            )
+            .group_by(VideoSession.course_id)
+            .all()
+        )
+        if course_ids
+        else {}
+    )
+
+    courses_overview = [
+        {
+            "id": c.id,
+            "title": c.title,
+            "teachers": teachers_map.get(c.id, []),
+            "student_count": int(student_counts.get(c.id, 0)),
+            "pending_count": int(pending_counts.get(c.id, 0)),
+            "lecture_count": int(lecture_counts.get(c.id, 0)),
+            "quiz_count": int(quiz_counts.get(c.id, 0)),
+            "discussion_count": int(discussion_counts.get(c.id, 0)),
+            "total_video_sessions": int(video_total_counts.get(c.id, 0)),
+            "active_video_sessions": int(video_active_counts.get(c.id, 0)),
+        }
+        for c in courses
+    ]
+
+    total_materials = int(
+        db.session.query(func.count(CourseMaterial.id)).scalar() or 0
+    )
+    total_attempts = int(
+        db.session.query(func.count(QuizAttempt.id))
+        .filter(QuizAttempt.status == "submitted")
+        .scalar()
+        or 0
+    )
+    total_replies = int(
+        db.session.query(func.count(DiscussionReply.id)).scalar() or 0
+    )
+
+    reply_count_subq = (
+        db.select(func.count(DiscussionReply.id))
+        .where(DiscussionReply.discussion_id == Discussion.id)
+        .scalar_subquery()
+    )
+    recent_disc_rows = (
+        db.session.query(Discussion, Course.title, User, reply_count_subq)
+        .join(Course, Course.id == Discussion.course_id)
+        .join(User, User.id == Discussion.author_id)
+        .order_by(
+            Discussion.is_pinned.desc(),
+            Discussion.created_at.desc(),
+            Discussion.id.desc(),
+        )
+        .limit(8)
+        .all()
+    )
+    recent_discussions = [
+        {
+            "id": disc.id,
+            "course_id": disc.course_id,
+            "course_title": course_title,
+            "title": disc.title,
+            "content": disc.content,
+            "is_pinned": bool(disc.is_pinned),
+            "reply_count": int(r_cnt or 0),
+            "created_at": _format_utc(disc.created_at),
+            "author": {
+                "id": author.id,
+                "full_name": author.full_name,
+                "role": author.role,
+            },
+        }
+        for disc, course_title, author, r_cnt in recent_disc_rows
+    ]
+
+    recent_vs_rows = (
+        db.session.query(VideoSession, Course.title, User.id, User.full_name)
+        .join(Course, Course.id == VideoSession.course_id)
+        .join(User, User.id == VideoSession.started_by)
+        .order_by(VideoSession.started_at.desc(), VideoSession.id.desc())
+        .limit(6)
+        .all()
+    )
+    recent_video_sessions = []
+    for vs, course_title, uid, full_name in recent_vs_rows:
+        started = vs.started_at
+        if started and started.tzinfo is None:
+            started = started.replace(tzinfo=timezone.utc)
+        ended = vs.ended_at
+        if ended and ended.tzinfo is None:
+            ended = ended.replace(tzinfo=timezone.utc)
+        duration_minutes = (
+            max(1, round((ended - started).total_seconds() / 60))
+            if started and ended
+            else None
+        )
+        recent_video_sessions.append(
+            {
+                "id": vs.id,
+                "course_id": vs.course_id,
+                "course_title": course_title,
+                "room_name": vs.room_name,
+                "started_by": {"id": uid, "full_name": full_name},
+                "started_at": started.isoformat() if started else None,
+                "ended_at": ended.isoformat() if ended else None,
+                "duration_minutes": duration_minutes,
+                "is_active": ended is None,
+            }
+        )
+
+    recent_logs = [
+        log.to_dict()
+        for log in AuditLog.query.order_by(
+            AuditLog.created_at.desc(), AuditLog.id.desc()
+        )
+        .limit(6)
+        .all()
+    ]
+
+    return {
+        "stats": {
+            "total_users": total_users,
+            "admin_count": int(role_counts.get("admin", 0)),
+            "teacher_count": int(role_counts.get("teacher", 0)),
+            "learner_count": int(role_counts.get("learner", 0)),
+            "total_courses": len(courses),
+            "total_enrollments": sum(student_counts.values()),
+            "pending_requests": sum(pending_counts.values()),
+            "total_lectures": sum(lecture_counts.values()),
+            "total_materials": total_materials,
+            "total_quizzes": sum(quiz_counts.values()),
+            "total_attempts": total_attempts,
+            "total_discussions": sum(discussion_counts.values()),
+            "total_replies": total_replies,
+            "total_video_sessions": sum(video_total_counts.values()),
+            "active_video_sessions": sum(video_active_counts.values()),
+        },
+        "courses_overview": courses_overview,
+        "recent_discussions": recent_discussions,
+        "recent_video_sessions": recent_video_sessions,
+        "recent_logs": recent_logs,
+    }

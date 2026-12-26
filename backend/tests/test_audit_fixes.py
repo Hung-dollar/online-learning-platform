@@ -349,6 +349,22 @@ class AuditFixesTestCase(unittest.TestCase):
         self.assertEqual(ac.patch(f"/api/discussions/{disc_id}/pin", json={"is_pinned": True}, headers=ah).status_code, 200)
         self.assertEqual(ac.get(f"/api/courses/{self.course.id}/video-calls/history").status_code, 200)
 
+        # Admin passes @course_member & moderator check on POST /video-calls/token (503 unconfigured LiveKit, NOT 403)
+        r_tok = ac.post(f"/api/courses/{self.course.id}/video-calls/token", json={}, headers=ah)
+        self.assertEqual(r_tok.status_code, 503)
+
+        # Admin overview dashboard endpoint
+        ov_res = ac.get("/api/admin/overview")
+        self.assertEqual(ov_res.status_code, 200)
+        ov = ov_res.get_json()
+        self.assertEqual(ov["stats"]["total_courses"], 1)
+        self.assertEqual(ov["stats"]["total_discussions"], 1)
+        self.assertEqual(len(ov["courses_overview"]), 1)
+        self.assertEqual(len(ov["recent_discussions"]), 1)
+
+        l1c, _ = self._login("l1@audit.test", "learn123")
+        self.assertEqual(l1c.get("/api/admin/overview").status_code, 403)
+
         db.session.add(EnrollmentRequest(course_id=self.course.id, user_id=self.l2.id))
         db.session.commit()
         detail = ac.get(f"/api/courses/{self.course.id}").get_json()

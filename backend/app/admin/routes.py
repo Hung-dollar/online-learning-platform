@@ -14,6 +14,7 @@ from flask import Blueprint, g, jsonify, request
 from app.admin.services import (
     create_course,
     delete_course,
+    get_admin_overview,
     get_audit_logs,
     get_users,
     update_course,
@@ -45,6 +46,15 @@ def _serialize_admin_course(course) -> dict:
             for ct in course.teachers
         ],
     }
+
+
+# ---- GET /api/admin/overview ------------------------------------------------
+
+@admin_bp.route("/overview", methods=["GET"])
+@login_required
+@require_role("admin")
+def admin_overview():
+    return jsonify(get_admin_overview()), 200
 
 
 # ---- POST /api/admin/courses ------------------------------------------------

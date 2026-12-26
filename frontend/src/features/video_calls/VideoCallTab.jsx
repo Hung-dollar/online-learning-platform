@@ -25,7 +25,7 @@ function isTeacherIdentity(identity, teacherIds) {
   return teacherIds.includes(id);
 }
 
-function ParticipantList({ teacherIds = [] }) {
+function ParticipantList({ teacherIds = [], currentUserRole = '' }) {
   const participants = useParticipants();
   return (
     <aside className="w-full rounded-lg border border-slate-300 bg-white p-4 lg:w-64">
@@ -35,13 +35,16 @@ function ParticipantList({ teacherIds = [] }) {
       <ul className="space-y-2 text-sm">
         {participants.map((p) => {
           const isTeacher = isTeacherIdentity(p.identity, teacherIds);
+          const isLocalAdmin = p.isLocal && currentUserRole === 'admin';
           return (
             <li key={p.identity} className="flex items-center justify-between gap-2">
               <span className="truncate text-slate-800">
                 {p.name || p.identity}
                 {p.isLocal ? ' (Bạn)' : ''}
               </span>
-              {isTeacher ? (
+              {isLocalAdmin ? (
+                <span className="rounded bg-rose-50 px-1.5 py-0.5 text-xs text-rose-800">QTV</span>
+              ) : isTeacher ? (
                 <span className="rounded bg-blue-50 px-1.5 py-0.5 text-xs text-blue-800">GV</span>
               ) : null}
             </li>
@@ -69,12 +72,12 @@ function VideoGrid() {
   );
 }
 
-export function ClassroomStage({ children, teacherIds }) {
+export function ClassroomStage({ children, teacherIds, currentUserRole }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-col gap-3 lg:flex-row">
         <VideoGrid />
-        <ParticipantList teacherIds={teacherIds} />
+        <ParticipantList teacherIds={teacherIds} currentUserRole={currentUserRole} />
       </div>
       {children}
       <RoomAudioRenderer />
@@ -174,7 +177,7 @@ export function VideoCallTab({ courseId, course, isCourseTeacher, isEnrolled }) 
           <ConnectionBanner />
         </div>
         {error ? <ErrorAlert error={error} className="mb-3" /> : null}
-        <ClassroomStage teacherIds={teacherIds}>
+        <ClassroomStage teacherIds={teacherIds} currentUserRole={user?.role}>
           <ClassroomControls canShareScreen={canModerate} />
         </ClassroomStage>
       </LiveKitRoom>

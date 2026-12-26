@@ -3,6 +3,11 @@ import httpClient from '../../../shared/api/httpClient';
 import { USE_MOCK_AUTH } from '../../../shared/config/env';
 
 export const adminService = {
+  async getOverview() {
+    const { data } = await httpClient.get('/admin/overview');
+    return data;
+  },
+
   async listUsers({ q = '', page = null, limit = null } = {}) {
     if (USE_MOCK_AUTH) {
       return mockApi.listUsers();

@@ -43,6 +43,7 @@ function LectureCompletionControls({ lecture, togglingComplete, onToggleComplete
     }
     return 0;
   });
+  const elapsedRef = useRef(elapsedSeconds);
   const [warningVisible, setWarningVisible] = useState(false);
 
   // Khởi tạo / đồng bộ bộ đếm học tập phía server ngay khi mở bài giảng
@@ -57,15 +58,14 @@ function LectureCompletionControls({ lecture, togglingComplete, onToggleComplete
           MIN_STUDY_SECONDS,
           Math.max(0, Math.floor(Number(res?.elapsed_seconds) || 0)),
         );
-        setElapsedSeconds((prev) => {
-          const next = Math.max(prev, serverElapsed);
-          try {
-            sessionStorage.setItem(storageKey, String(next));
-          } catch {
-            // ignore
-          }
-          return next;
-        });
+        const next = Math.max(elapsedRef.current, serverElapsed);
+        elapsedRef.current = next;
+        try {
+          sessionStorage.setItem(storageKey, String(next));
+        } catch {
+          // ignore
+        }
+        setElapsedSeconds(next);
       })
       .catch(() => {
         // Không chặn UI nếu nhịp heartbeat khởi tạo tạm thời lỗi
@@ -87,25 +87,24 @@ function LectureCompletionControls({ lecture, togglingComplete, onToggleComplete
       });
     };
 
+    // Side-effect nằm ngoài updater của setState để không bị đếm đôi ở StrictMode
     const timer = setInterval(() => {
-      if (document.hidden) return;
-      setElapsedSeconds((prev) => {
-        if (prev >= MIN_STUDY_SECONDS) return prev;
-        const next = prev + 1;
-        unsyncedDeltaRef.current += 1;
-        try {
-          sessionStorage.setItem(storageKey, String(next));
-        } catch {
-          // ignore
-        }
-        if (
-          unsyncedDeltaRef.current >= HEARTBEAT_INTERVAL_SECONDS ||
-          next >= MIN_STUDY_SECONDS
-        ) {
-          flushHeartbeat();
-        }
-        return next;
-      });
+      if (document.hidden || elapsedRef.current >= MIN_STUDY_SECONDS) return;
+      const next = elapsedRef.current + 1;
+      elapsedRef.current = next;
+      unsyncedDeltaRef.current += 1;
+      try {
+        sessionStorage.setItem(storageKey, String(next));
+      } catch {
+        // ignore
+      }
+      setElapsedSeconds(next);
+      if (
+        unsyncedDeltaRef.current >= HEARTBEAT_INTERVAL_SECONDS ||
+        next >= MIN_STUDY_SECONDS
+      ) {
+        flushHeartbeat();
+      }
     }, 1000);
 
     return () => {

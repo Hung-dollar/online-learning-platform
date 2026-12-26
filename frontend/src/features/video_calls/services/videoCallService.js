@@ -14,7 +14,7 @@ export const videoCallService = {
         participant: {
           identity: `user_${user?.id}`,
           name: user?.full_name || 'Mock user',
-          role: user?.role === 'teacher' ? 'teacher' : 'learner',
+          role: user?.role || 'learner',
         },
       };
     }

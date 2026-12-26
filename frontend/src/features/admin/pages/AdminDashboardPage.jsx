@@ -1,4 +1,11 @@
-import { BookOpen, BookPlus, History, ShieldCheck, Users } from 'lucide-react';
+import {
+  BookOpen,
+  BookPlus,
+  History,
+  LayoutDashboard,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 
 import { ErrorAlert } from '../../../shared/ui/ErrorAlert';
@@ -8,12 +15,14 @@ import { courseService } from '../../courses/services/courseService';
 import { AdminCourseForm } from '../components/AdminCourseForm';
 import { AdminCoursesPanel } from '../components/AdminCoursesPanel';
 import { AdminLogsPanel } from '../components/AdminLogsPanel';
+import { AdminOverviewPanel } from '../components/AdminOverviewPanel';
 import { AdminUsersPanel } from '../components/AdminUsersPanel';
 import { adminService } from '../services/adminService';
 
 const TABS = [
-  { id: 'create-course', label: 'Tạo khóa học mới', icon: BookPlus },
+  { id: 'overview', label: 'Tổng quan', icon: LayoutDashboard },
   { id: 'courses', label: 'Quản lý khóa học', icon: BookOpen },
+  { id: 'create-course', label: 'Tạo khóa học mới', icon: BookPlus },
   { id: 'users', label: 'Quản lý tài khoản & Quyền', icon: Users },
   { id: 'logs', label: 'Nhật ký hệ thống', icon: History },
 ];
@@ -21,7 +30,8 @@ const TABS = [
 const PAGE_LIMIT = 15;
 
 export function AdminDashboardPage() {
-  const [activeTab, setActiveTab] = useState('create-course');
+  const [activeTab, setActiveTab] = useState('overview');
+  const [overview, setOverview] = useState(null);
   const [allUsers, setAllUsers] = useState([]);
   const [pagedUsers, setPagedUsers] = useState([]);
   const [usersPagination, setUsersPagination] = useState(null);
@@ -61,10 +71,12 @@ export function AdminDashboardPage() {
   const loadCoreData = useCallback(async () => {
     setError(null);
     try {
-      const [allUsersRes, coursesRes] = await Promise.all([
+      const [overviewRes, allUsersRes, coursesRes] = await Promise.all([
+        adminService.getOverview(),
         adminService.listUsers(),
         courseService.getCourses(),
       ]);
+      setOverview(overviewRes);
       setAllUsers(allUsersRes.users || []);
       setUsersUnsupported(Boolean(allUsersRes.unsupported));
       setCourses(coursesRes.courses || []);
@@ -113,9 +125,14 @@ export function AdminDashboardPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([adminService.listUsers(), courseService.getCourses()])
-      .then(([allUsersRes, coursesRes]) => {
+    Promise.all([
+      adminService.getOverview(),
+      adminService.listUsers(),
+      courseService.getCourses(),
+    ])
+      .then(([overviewRes, allUsersRes, coursesRes]) => {
         if (!active) return;
+        setOverview(overviewRes);
         setAllUsers(allUsersRes.users || []);
         setUsersUnsupported(Boolean(allUsersRes.unsupported));
         setCourses(coursesRes.courses || []);
@@ -195,10 +212,10 @@ export function AdminDashboardPage() {
             Quản trị viên
           </div>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">
-            Quản trị Hệ thống EduPlatform
+            Dashboard Quản trị EduPlatform
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Tạo khóa học mới, phân công giảng viên và theo dõi nhật ký hệ thống.
+            Giám sát toàn hệ thống, quản lý khóa học, kiểm duyệt thảo luận và phòng học trực tuyến.
           </p>
         </div>
 
@@ -232,6 +249,14 @@ export function AdminDashboardPage() {
       />
 
       <div role="tabpanel" aria-labelledby={`tab-${activeTab}`} tabIndex={0}>
+        {activeTab === 'overview' ? (
+          <AdminOverviewPanel
+            overview={overview}
+            onChanged={reloadAll}
+            onNavigateTab={setActiveTab}
+          />
+        ) : null}
+
         {activeTab === 'create-course' ? (
           <AdminCourseForm
             users={allUsers}
