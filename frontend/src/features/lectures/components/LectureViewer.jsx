@@ -140,7 +140,7 @@ export function LectureViewer({
   return (
     <article className="rounded-lg border border-slate-300 bg-white p-6">
       <div className="mb-5 border-b border-slate-200 pb-4">
-        <div className="mb-2 flex items-center gap-2">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
           <Badge variant={isVideo ? 'blue' : 'emerald'}>
             {isVideo ? (
               <>
@@ -152,6 +152,9 @@ export function LectureViewer({
               </>
             )}
           </Badge>
+          {lecture.chapter ? (
+            <Badge variant="slate">{lecture.chapter}</Badge>
+          ) : null}
           <span className="text-xs font-medium text-slate-600">
             Thứ tự #{lecture.order_index}
           </span>

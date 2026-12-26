@@ -1,15 +1,20 @@
 import {
   Bold,
+  Check,
+  ChevronDown,
   Code,
   Eye,
+  FolderOpen,
   Heading2,
   ImagePlus,
   Link2,
   List,
+  ListOrdered,
   Loader2,
   PenLine,
+  Plus,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { ErrorAlert } from '../../../shared/ui/ErrorAlert';
 import { MarkdownContent } from '../../../shared/ui/MarkdownContent';
@@ -18,21 +23,245 @@ import { lectureService } from '../services/lectureService';
 
 const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
+function ChapterPicker({ value, options, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [creatingNew, setCreatingNew] = useState(false);
+  const containerRef = useRef(null);
+  const newInputRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [open]);
+
+  if (creatingNew) {
+    return (
+      <div className="flex items-center gap-2">
+        <input
+          ref={newInputRef}
+          id="lecChapter"
+          type="text"
+          maxLength={255}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Nhập tên chương mới (vd: Chương 3: Triển khai)"
+          className="w-full rounded-md border border-slate-300 px-3 py-2.5 text-sm text-slate-950 placeholder:text-slate-400 outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
+        />
+        <button
+          type="button"
+          onClick={() => {
+            setCreatingNew(false);
+            if (!value.trim()) onChange('');
+          }}
+          className="shrink-0 rounded-md border border-slate-300 bg-white px-2.5 py-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+        >
+          Chọn có sẵn
+        </button>
+      </div>
+    );
+  }
+
+  const displayLabel = value.trim() || 'Nội dung chung (chưa phân chương)';
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        id="lecChapter"
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3.5 py-2.5 text-left text-sm text-slate-950 transition-colors hover:border-slate-400 focus:border-blue-700 focus:ring-2 focus:ring-blue-100 focus:outline-none"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <FolderOpen className="h-4 w-4 shrink-0 text-slate-500" />
+          <span className="truncate">{displayLabel}</span>
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {open ? (
+        <div
+          role="listbox"
+          className="absolute top-full left-0 z-40 mt-1.5 w-full overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg"
+        >
+          <div className="max-h-56 overflow-y-auto p-1.5">
+            {options.map((opt) => {
+              const selected = opt.name === value.trim();
+              return (
+                <button
+                  key={opt.name || '__default__'}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => {
+                    onChange(opt.name);
+                    setOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                    selected
+                      ? 'bg-blue-50 font-medium text-blue-800'
+                      : 'text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="truncate">{opt.label}</span>
+                  <span className="flex shrink-0 items-center gap-1.5 text-xs text-slate-500">
+                    {opt.count} bài
+                    {selected ? <Check className="h-4 w-4 text-blue-700" /> : null}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="border-t border-slate-200 bg-slate-50 p-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setCreatingNew(true);
+                onChange('');
+                requestAnimationFrame(() => newInputRef.current?.focus());
+              }}
+              className="flex w-full items-center gap-1.5 rounded-md px-3 py-2 text-left text-xs font-semibold text-blue-700 hover:bg-blue-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Tạo chương mới
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function PositionPicker({ value, slots, onChange }) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [open]);
+
+  const current = slots.find((s) => s.pos === value) || slots[slots.length - 1];
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        id="lecOrder"
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3.5 py-2.5 text-left text-sm text-slate-950 transition-colors hover:border-slate-400 focus:border-blue-700 focus:ring-2 focus:ring-blue-100 focus:outline-none"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <ListOrdered className="h-4 w-4 shrink-0 text-slate-500" />
+          <span className="truncate">{current?.label || `Vị trí ${value}`}</span>
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {open ? (
+        <div
+          role="listbox"
+          className="absolute top-full right-0 z-40 mt-1.5 w-full overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg"
+        >
+          <div className="max-h-56 overflow-y-auto p-1.5">
+            {slots.map((slot) => {
+              const selected = slot.pos === current?.pos;
+              return (
+                <button
+                  key={slot.pos}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => {
+                    onChange(slot.pos);
+                    setOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-xs transition-colors ${
+                    selected
+                      ? 'bg-blue-50 font-semibold text-blue-800'
+                      : 'text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="truncate">{slot.label}</span>
+                  {selected ? <Check className="h-4 w-4 shrink-0 text-blue-700" /> : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function getSiblingsInChapter(courseLectures, chapterName, excludeId) {
+  const norm = (chapterName || '').trim();
+  return courseLectures.filter(
+    (lec) => (lec.chapter || '').trim() === norm && lec.id !== excludeId,
+  );
+}
+
+function getInitialChapterOrder(courseLectures, initialLecture, initialChapter) {
+  if (!initialLecture) {
+    return getSiblingsInChapter(courseLectures, initialChapter, null).length + 1;
+  }
+  const norm = (initialChapter || '').trim();
+  const inChapter = courseLectures.filter((lec) => (lec.chapter || '').trim() === norm);
+  const idx = inChapter.findIndex((lec) => lec.id === initialLecture.id);
+  return idx >= 0 ? idx + 1 : inChapter.length + 1;
+}
+
 function LectureFormBody({
   onClose,
   onSubmit,
   initialLecture,
-  defaultOrderIndex,
-  existingChapters,
   defaultChapter,
+  courseLectures,
 }) {
   const isEditing = Boolean(initialLecture);
+  const initialChapter = (initialLecture?.chapter ?? defaultChapter ?? '').trim();
   const [title, setTitle] = useState(initialLecture?.title || '');
-  const [chapter, setChapter] = useState(initialLecture?.chapter || defaultChapter || '');
+  const [chapter, setChapter] = useState(initialChapter);
+  const [chapterOrder, setChapterOrder] = useState(() =>
+    getInitialChapterOrder(courseLectures, initialLecture, initialChapter),
+  );
   const [contentType, setContentType] = useState(initialLecture?.content_type || 'article');
   const [contentUrl, setContentUrl] = useState(initialLecture?.content_url || '');
   const [body, setBody] = useState(initialLecture?.body || '');
-  const [orderIndex, setOrderIndex] = useState(initialLecture?.order_index || defaultOrderIndex);
   const [editorTab, setEditorTab] = useState('write');
   const [showImageUrlBar, setShowImageUrlBar] = useState(false);
   const [imageUrlInput, setImageUrlInput] = useState('');
@@ -43,6 +272,57 @@ function LectureFormBody({
 
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
+
+  const chapterOptions = useMemo(() => {
+    const counts = new Map();
+    for (const lec of courseLectures) {
+      const key = (lec.chapter || '').trim();
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    const list = [];
+    list.push({
+      name: '',
+      label: 'Nội dung chung (chưa phân chương)',
+      count: counts.get('') || 0,
+    });
+    for (const [name, count] of counts.entries()) {
+      if (name === '') continue;
+      list.push({ name, label: name, count });
+    }
+    return list;
+  }, [courseLectures]);
+
+  const positionSlots = useMemo(() => {
+    const siblings = getSiblingsInChapter(
+      courseLectures,
+      chapter,
+      initialLecture?.id ?? null,
+    );
+    const slots = [];
+    for (let i = 0; i <= siblings.length; i += 1) {
+      const pos = i + 1;
+      const label =
+        i === 0
+          ? 'Vị trí 1 — Đầu chương'
+          : `Vị trí ${pos} — Sau: "${siblings[i - 1].title}"`;
+      slots.push({ pos, label });
+    }
+    return slots;
+  }, [courseLectures, chapter, initialLecture?.id]);
+
+  const handleChapterChange = (nextChapter) => {
+    setChapter(nextChapter);
+    const norm = nextChapter.trim();
+    if (initialLecture && norm === (initialLecture.chapter || '').trim()) {
+      setChapterOrder(
+        getInitialChapterOrder(courseLectures, initialLecture, norm),
+      );
+    } else {
+      setChapterOrder(
+        getSiblingsInChapter(courseLectures, norm, initialLecture?.id ?? null).length + 1,
+      );
+    }
+  };
 
   const insertBlock = (markdownBlock) => {
     const el = textareaRef.current;
@@ -180,7 +460,7 @@ function LectureFormBody({
         content_type: contentType,
         content_url: contentType === 'video' ? contentUrl.trim() : '',
         body: body.trim(),
-        order_index: Number(orderIndex) || 1,
+        chapter_order: Math.max(1, Math.min(Number(chapterOrder) || 1, positionSlots.length)),
       });
       onClose();
     } catch (err) {
@@ -210,30 +490,34 @@ function LectureFormBody({
           />
         </div>
 
-        <div>
-          <label htmlFor="lecChapter" className="mb-1.5 block text-sm font-medium text-slate-800">
-            Chương / Phần học
-          </label>
-          <input
-            id="lecChapter"
-            type="text"
-            list="chapterSuggestions"
-            maxLength={255}
-            value={chapter}
-            onChange={(e) => setChapter(e.target.value)}
-            placeholder="Ví dụ: Chương 1: Tổng quan kiến trúc Web"
-            className="w-full rounded-md border border-slate-300 px-3.5 py-2.5 text-sm text-slate-950 placeholder:text-slate-400 outline-none transition-colors focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
-          />
-          {existingChapters.length > 0 ? (
-            <datalist id="chapterSuggestions">
-              {existingChapters.map((name) => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
-          ) : null}
-          <p className="mt-1 text-xs text-slate-500">
-            Chọn chương đã có hoặc nhập tên chương mới để tự động nhóm bài giảng.
-          </p>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="lecChapter" className="mb-1.5 block text-sm font-medium text-slate-800">
+              Chương / Phần học
+            </label>
+            <ChapterPicker
+              value={chapter}
+              options={chapterOptions}
+              onChange={handleChapterChange}
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Cuộn chọn chương có sẵn hoặc tạo chương mới.
+            </p>
+          </div>
+
+          <div>
+            <label htmlFor="lecOrder" className="mb-1.5 block text-sm font-medium text-slate-800">
+              Vị trí trong chương
+            </label>
+            <PositionPicker
+              value={chapterOrder}
+              slots={positionSlots}
+              onChange={setChapterOrder}
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Hệ thống tự động sắp xếp lại số thứ tự 1..N theo từng chương.
+            </p>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -252,39 +536,22 @@ function LectureFormBody({
             </select>
           </div>
 
-          <div>
-            <label htmlFor="lecOrder" className="mb-1.5 block text-sm font-medium text-slate-800">
-              Thứ tự hiển thị
-            </label>
-            <input
-              id="lecOrder"
-              type="number"
-              min={1}
-              value={orderIndex}
-              onChange={(e) => setOrderIndex(e.target.value)}
-              className="w-full rounded-md border border-slate-300 px-3.5 py-2.5 text-sm text-slate-950 outline-none transition-colors focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
-            />
-            <p className="mt-1 text-xs text-slate-500">
-              Thay đổi thứ tự sẽ tự động đẩy các bài giảng khác lên/xuống.
-            </p>
-          </div>
+          {contentType === 'video' ? (
+            <div>
+              <label htmlFor="lecUrl" className="mb-1.5 block text-sm font-medium text-slate-800">
+                URL Video (YouTube / MP4) <span className="text-rose-600">*</span>
+              </label>
+              <input
+                id="lecUrl"
+                type="url"
+                value={contentUrl}
+                onChange={(e) => setContentUrl(e.target.value)}
+                placeholder="https://www.youtube.com/watch?v=..."
+                className="w-full rounded-md border border-slate-300 px-3.5 py-2.5 text-sm text-slate-950 placeholder:text-slate-400 outline-none transition-colors focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
+              />
+            </div>
+          ) : null}
         </div>
-
-        {contentType === 'video' ? (
-          <div>
-            <label htmlFor="lecUrl" className="mb-1.5 block text-sm font-medium text-slate-800">
-              URL Video (hỗ trợ link YouTube hoặc MP4) <span className="text-rose-600">*</span>
-            </label>
-            <input
-              id="lecUrl"
-              type="url"
-              value={contentUrl}
-              onChange={(e) => setContentUrl(e.target.value)}
-              placeholder="https://www.youtube.com/watch?v=..."
-              className="w-full rounded-md border border-slate-300 px-3.5 py-2.5 text-sm text-slate-950 placeholder:text-slate-400 outline-none transition-colors focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
-            />
-          </div>
-        ) : null}
 
         <div>
           <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
@@ -486,9 +753,8 @@ export function LectureFormModal({
   onClose,
   onSubmit,
   initialLecture = null,
-  defaultOrderIndex = 1,
-  existingChapters = [],
   defaultChapter = '',
+  courseLectures = [],
 }) {
   return (
     <Modal
@@ -503,9 +769,8 @@ export function LectureFormModal({
           onClose={onClose}
           onSubmit={onSubmit}
           initialLecture={initialLecture}
-          defaultOrderIndex={defaultOrderIndex}
-          existingChapters={existingChapters}
           defaultChapter={defaultChapter}
+          courseLectures={courseLectures}
         />
       ) : null}
     </Modal>

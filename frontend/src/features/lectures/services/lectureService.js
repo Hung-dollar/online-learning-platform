@@ -53,4 +53,11 @@ export const lectureService = {
     });
     return data;
   },
+
+  async reorderChapters(courseId, chapters) {
+    const { data } = await httpClient.put(`/courses/${courseId}/chapters/reorder`, {
+      chapters,
+    });
+    return { lectures: data.lectures || [] };
+  },
 };

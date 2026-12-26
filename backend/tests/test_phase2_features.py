@@ -508,12 +508,12 @@ with app.app_context():
     check("Create lecture saves chapter", ol1_resp.get("chapter") == "Chương 1: Khởi đầu")
     ol2 = t1_c.post(
         f"/api/courses/{c_ord}/lectures",
-        json={"title": "L2", "content_type": "article", "body": "two"},
+        json={"title": "L2", "chapter": "Chương 1: Khởi đầu", "content_type": "article", "body": "two"},
         headers={"X-CSRF-Token": t1_csrf},
     ).get_json()["lecture"]["id"]
     ol3 = t1_c.post(
         f"/api/courses/{c_ord}/lectures",
-        json={"title": "L3", "content_type": "article", "body": "three"},
+        json={"title": "L3", "chapter": "Chương 1: Khởi đầu", "content_type": "article", "body": "three"},
         headers={"X-CSRF-Token": t1_csrf},
     ).get_json()["lecture"]["id"]
 
@@ -612,6 +612,80 @@ with app.app_context():
     check(
         "Update lecture chapter persists -> 200",
         r_upd_ch.status_code == 200 and r_upd_ch.get_json()["lecture"]["chapter"] == "Chương 1: Mở đầu",
+    )
+
+    # Chapter-aware contiguous ordering & chapter reorder endpoint
+    c_ch = admin_c.post(
+        "/api/admin/courses",
+        json={"title": "Chapters Course", "description": "Testing chapter ordering", "teacher_ids": [t1_id]},
+        headers={"X-CSRF-Token": admin_csrf},
+    ).get_json()["course"]["id"]
+    ch1_a = t1_c.post(
+        f"/api/courses/{c_ch}/lectures",
+        json={"title": "Ch1 A", "chapter": "Chương 1", "content_type": "article"},
+        headers={"X-CSRF-Token": t1_csrf},
+    ).get_json()["lecture"]["id"]
+    ch1_b = t1_c.post(
+        f"/api/courses/{c_ch}/lectures",
+        json={"title": "Ch1 B", "chapter": "Chương 1", "content_type": "article"},
+        headers={"X-CSRF-Token": t1_csrf},
+    ).get_json()["lecture"]["id"]
+    ch2_a = t1_c.post(
+        f"/api/courses/{c_ch}/lectures",
+        json={"title": "Ch2 A", "chapter": "Chương 2", "content_type": "article"},
+        headers={"X-CSRF-Token": t1_csrf},
+    ).get_json()["lecture"]["id"]
+    # Move Ch1 B -> Chương 2 position 1 => [Ch1 A (Ch1):1, Ch1 B (Ch2):2, Ch2 A (Ch2):3]
+    r_mv_ch = t1_c.put(
+        f"/api/lectures/{ch1_b}",
+        json={"chapter": "Chương 2", "chapter_order": 1},
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    ch_seq1 = [
+        (x["id"], x["chapter"], x["order_index"])
+        for x in t1_c.get(f"/api/courses/{c_ch}/lectures").get_json()["lectures"]
+    ]
+    check(
+        "Move lecture to another chapter at chapter_order=1 keeps 1..N contiguous",
+        r_mv_ch.status_code == 200
+        and ch_seq1 == [(ch1_a, "Chương 1", 1), (ch1_b, "Chương 2", 2), (ch2_a, "Chương 2", 3)],
+    )
+    # Reorder inside Chương 2: move Ch2 A -> chapter_order=1
+    t1_c.put(
+        f"/api/lectures/{ch2_a}",
+        json={"chapter_order": 1},
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    ch_seq2 = [
+        (x["id"], x["order_index"])
+        for x in t1_c.get(f"/api/courses/{c_ch}/lectures").get_json()["lectures"]
+    ]
+    check(
+        "Reorder within chapter 2 keeps chapter 1 intact",
+        ch_seq2 == [(ch1_a, 1), (ch2_a, 2), (ch1_b, 3)],
+    )
+    # Swap chapters: Chương 2 before Chương 1
+    r_reord_ch = t1_c.put(
+        f"/api/courses/{c_ch}/chapters/reorder",
+        json={"chapters": ["Chương 2", "Chương 1"]},
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    ch_seq3 = [
+        (x["id"], x["chapter"], x["order_index"])
+        for x in (r_reord_ch.get_json() or {}).get("lectures", [])
+    ]
+    check(
+        "PUT /courses/<id>/chapters/reorder swaps chapters & renumbers 1..N",
+        r_reord_ch.status_code == 200
+        and ch_seq3 == [(ch2_a, "Chương 2", 1), (ch1_b, "Chương 2", 2), (ch1_a, "Chương 1", 3)],
+    )
+    check(
+        "Learner cannot reorder chapters -> 403",
+        l1_c.put(
+            f"/api/courses/{c_ch}/chapters/reorder",
+            json={"chapters": ["Chương 1", "Chương 2"]},
+            headers={"X-CSRF-Token": l1_csrf},
+        ).status_code == 403,
     )
 
     # ---- [8] Alembic Linear Head Check ---------------------------------------

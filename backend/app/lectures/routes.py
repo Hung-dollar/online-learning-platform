@@ -17,6 +17,7 @@ from app.lectures.services import (
     create_lecture,
     delete_lecture,
     list_course_lectures,
+    reorder_course_chapters,
     set_lecture_completion,
     update_lecture,
 )
@@ -48,6 +49,21 @@ def add_lecture(course_id):
     if err_code:
         return error_response(err_code, err_msg, status)
     return jsonify({"lecture": lecture}), status
+
+
+@lectures_bp.route("/courses/<int:course_id>/chapters/reorder", methods=["PUT"])
+@login_required
+@require_role("teacher", "admin")
+@require_course_scope(param="course_id")
+def reorder_chapters(course_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data:
+        return error_response("BAD_REQUEST", "Body JSON là bắt buộc", 400)
+
+    lectures, err_code, err_msg, status = reorder_course_chapters(course_id, data)
+    if err_code:
+        return error_response(err_code, err_msg, status)
+    return jsonify({"lectures": lectures}), status
 
 
 @lectures_bp.route("/lectures/<int:lecture_id>", methods=["PUT"])

@@ -96,27 +96,105 @@ def _validate_content_url(content_type: str, raw_url):
 
 
 def _apply_lecture_order(
-    course_id: int, target: Lecture | None, desired_pos: int | None
+    course_id: int,
+    target: Lecture | None,
+    desired_pos: int | None = None,
+    desired_chapter_pos: int | None = None,
 ) -> None:
-    """Sắp xếp lại order_index liên tiếp 1..N, tự đẩy các bài khác lên/xuống."""
+    """Sắp xếp lại order_index liên tiếp 1..N theo từng chương, không xen kẽ chương."""
     lectures = (
         Lecture.query.filter_by(course_id=course_id)
         .order_by(Lecture.order_index.asc(), Lecture.id.asc())
         .all()
     )
+    buckets: dict[str, list[Lecture]] = {}
+    for lec in lectures:
+        if target is not None and lec.id == target.id:
+            continue
+        key = (lec.chapter or "").strip()
+        buckets.setdefault(key, []).append(lec)
+
     if target is not None:
-        others = [lec for lec in lectures if lec.id != target.id]
-        if desired_pos is None:
-            pos = len(others) + 1
+        target_key = (target.chapter or "").strip()
+        target.chapter = target_key
+        if target_key not in buckets:
+            buckets[target_key] = []
+        bucket = buckets[target_key]
+        if desired_chapter_pos is not None:
+            pos = max(1, min(desired_chapter_pos, len(bucket) + 1))
+            idx = pos - 1
+        elif desired_pos is not None:
+            before_count = 0
+            for key, items in buckets.items():
+                if key == target_key:
+                    break
+                before_count += len(items)
+            rel = desired_pos - before_count
+            pos = max(1, min(rel, len(bucket) + 1))
+            idx = pos - 1
         else:
-            pos = max(1, min(desired_pos, len(others) + 1))
-        others.insert(pos - 1, target)
-        ordered = others
-    else:
-        ordered = lectures
+            idx = len(bucket)
+        bucket.insert(idx, target)
+
+    seq = 1
+    for items in buckets.values():
+        for lec in items:
+            lec.order_index = seq
+            seq += 1
+
+
+def reorder_course_chapters(course_id: int, data: dict):
+    """Đổi thứ tự toàn bộ chương trong khóa học và đánh lại order_index 1..N."""
+    course = db.session.get(Course, course_id)
+    if not course:
+        return None, "NOT_FOUND", "Không tìm thấy khóa học", 404
+
+    raw_chapters = data.get("chapters")
+    if not isinstance(raw_chapters, list) or not raw_chapters:
+        return (
+            None,
+            "BAD_REQUEST",
+            "Trường chapters là bắt buộc và phải là danh sách không rỗng",
+            400,
+        )
+    if not all(isinstance(item, str) for item in raw_chapters):
+        return (
+            None,
+            "BAD_REQUEST",
+            "Mỗi phần tử trong chapters phải là chuỗi văn bản",
+            400,
+        )
+
+    desired_order: list[str] = []
+    seen: set[str] = set()
+    for item in raw_chapters:
+        norm = item.strip()
+        if norm not in seen:
+            seen.add(norm)
+            desired_order.append(norm)
+
+    lectures = (
+        Lecture.query.filter_by(course_id=course_id)
+        .order_by(Lecture.order_index.asc(), Lecture.id.asc())
+        .all()
+    )
+    buckets: dict[str, list[Lecture]] = {}
+    for lec in lectures:
+        key = (lec.chapter or "").strip()
+        buckets.setdefault(key, []).append(lec)
+
+    ordered: list[Lecture] = []
+    for key in desired_order:
+        if key in buckets:
+            ordered.extend(buckets.pop(key))
+    for items in buckets.values():
+        ordered.extend(items)
 
     for idx, lec in enumerate(ordered, start=1):
         lec.order_index = idx
+    db.session.commit()
+
+    return [lec.to_dict(include_content=True) for lec in ordered], None, None, 200
 
 
 def list_course_lectures(course_id: int, user):
@@ -196,6 +274,15 @@ def create_lecture(course_id: int, data: dict):
         if err:
             return None, "BAD_REQUEST", err, 400
 
+    raw_chapter_order = data.get("chapter_order")
+    parsed_chapter_order = None
+    if raw_chapter_order is not None and raw_chapter_order != "":
+        parsed_chapter_order, err = _parse_positive_int(
+            raw_chapter_order, "chapter_order"
+        )
+        if err:
+            return None, "BAD_REQUEST", err, 400
+
     max_order = (
         db.session.query(func.max(Lecture.order_index))
         .filter(Lecture.course_id == course_id)
@@ -212,7 +299,12 @@ def create_lecture(course_id: int, data: dict):
     )
     db.session.add(lecture)
     db.session.flush()
-    _apply_lecture_order(course_id, lecture, parsed_order)
+    _apply_lecture_order(
+        course_id,
+        lecture,
+        desired_pos=parsed_order,
+        desired_chapter_pos=parsed_chapter_order,
+    )
     db.session.commit()
     return lecture.to_dict(include_content=True), None, None, 201
 
@@ -262,6 +354,8 @@ def update_lecture(lecture_id: int, data: dict, user):
     if err:
         return None, "BAD_REQUEST", err, 400
 
+    chapter_changed = (lecture.chapter or "").strip() != chapter
+
     parsed_order = None
     reorder = False
     if "order_index" in data and data.get("order_index") is not None:
@@ -272,13 +366,27 @@ def update_lecture(lecture_id: int, data: dict, user):
             return None, "BAD_REQUEST", err, 400
         reorder = True
 
+    parsed_chapter_order = None
+    if "chapter_order" in data and data.get("chapter_order") is not None:
+        parsed_chapter_order, err = _parse_positive_int(
+            data.get("chapter_order"), "chapter_order"
+        )
+        if err:
+            return None, "BAD_REQUEST", err, 400
+        reorder = True
+
     lecture.title = title
     lecture.chapter = chapter
     lecture.content_type = content_type
     lecture.content_url = content_url
     lecture.body = body
-    if reorder:
-        _apply_lecture_order(lecture.course_id, lecture, parsed_order)
+    if reorder or chapter_changed:
+        _apply_lecture_order(
+            lecture.course_id,
+            lecture,
+            desired_pos=parsed_order,
+            desired_chapter_pos=parsed_chapter_order,
+        )
     db.session.commit()
 
     return lecture.to_dict(include_content=True), None, None, 200

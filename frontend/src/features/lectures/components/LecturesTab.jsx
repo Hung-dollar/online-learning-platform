@@ -1,4 +1,6 @@
 import {
+  ArrowDown,
+  ArrowUp,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -51,14 +53,6 @@ export function LecturesTab({
     return groups;
   }, [sortedLectures]);
 
-  const existingChapters = useMemo(
-    () =>
-      chapterGroups
-        .map((g) => g.name)
-        .filter((name) => name !== DEFAULT_CHAPTER_NAME),
-    [chapterGroups],
-  );
-
   const [localSelectedId, setLocalSelectedId] = useState(
     initialLectureId ? Number(initialLectureId) : null,
   );
@@ -69,6 +63,7 @@ export function LecturesTab({
   const [deletingLecture, setDeletingLecture] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [togglingComplete, setTogglingComplete] = useState(false);
+  const [reorderingChapters, setReorderingChapters] = useState(false);
 
   const rawSelectedId = onSelectLecture
     ? initialLectureId
@@ -137,6 +132,26 @@ export function LecturesTab({
       setCollapsedChapters(new Set());
     } else {
       setCollapsedChapters(new Set(chapterGroups.map((g) => g.name)));
+    }
+  };
+
+  const handleMoveChapter = async (groupIdx, direction) => {
+    const targetIdx = groupIdx + direction;
+    if (targetIdx < 0 || targetIdx >= chapterGroups.length || reorderingChapters) return;
+    const names = chapterGroups.map((g) =>
+      g.name === DEFAULT_CHAPTER_NAME ? '' : g.name,
+    );
+    const [moved] = names.splice(groupIdx, 1);
+    names.splice(targetIdx, 0, moved);
+    setReorderingChapters(true);
+    try {
+      await lectureService.reorderChapters(courseId, names);
+      toast.success('Đã cập nhật thứ tự chương');
+      await onLecturesChanged?.();
+    } catch (err) {
+      toast.error(err.message || 'Không thể đổi thứ tự chương');
+    } finally {
+      setReorderingChapters(false);
     }
   };
 
@@ -264,7 +279,7 @@ export function LecturesTab({
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="space-y-3 lg:col-span-4 xl:col-span-4">
-            {chapterGroups.map((group) => {
+            {chapterGroups.map((group, groupIdx) => {
               const isCollapsed = collapsedChapters.has(group.name);
               const doneCount = group.lectures.filter((l) => l.is_completed).length;
               const allDone =
@@ -311,6 +326,39 @@ export function LecturesTab({
                           {group.lectures.length} bài
                         </span>
                       )}
+
+                      {isCourseTeacher && chapterGroups.length > 1 ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={groupIdx === 0 || reorderingChapters}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleMoveChapter(groupIdx, -1);
+                            }}
+                            title="Đẩy chương lên trên"
+                            aria-label={`Đẩy ${group.name} lên trên`}
+                            className="rounded p-1 text-slate-500 hover:bg-white hover:text-blue-700 disabled:opacity-30"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={
+                              groupIdx === chapterGroups.length - 1 || reorderingChapters
+                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleMoveChapter(groupIdx, 1);
+                            }}
+                            title="Đẩy chương xuống dưới"
+                            aria-label={`Đẩy ${group.name} xuống dưới`}
+                            className="rounded p-1 text-slate-500 hover:bg-white hover:text-blue-700 disabled:opacity-30"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      ) : null}
 
                       {isCourseTeacher ? (
                         <button
@@ -441,9 +489,8 @@ export function LecturesTab({
         onClose={() => setFormOpen(false)}
         onSubmit={handleSaveLecture}
         initialLecture={editingLecture}
-        defaultOrderIndex={sortedLectures.length + 1}
-        existingChapters={existingChapters}
         defaultChapter={defaultChapter}
+        courseLectures={sortedLectures}
       />
 
       <Modal
