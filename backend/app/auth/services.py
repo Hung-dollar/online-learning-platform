@@ -160,6 +160,14 @@ def login_user(email: str, password: str, client_ip: str = ""):
         _record_login_failure(client_ip, normalized_email)
         return None, None, "UNAUTHORIZED", "Email hoặc mật khẩu không đúng"
 
+    if user.is_banned:
+        return (
+            None,
+            None,
+            "ACCOUNT_BANNED",
+            "Tài khoản của bạn đã bị khóa bởi quản trị viên",
+        )
+
     _clear_login_failures(client_ip, normalized_email)
 
     # Regenerate session – xóa session cũ rồi tạo mới kèm session_version (D5)

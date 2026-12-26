@@ -130,6 +130,8 @@ def login():
         status = (
             429
             if err_code == "RATE_LIMITED"
+            else 403
+            if err_code == "ACCOUNT_BANNED"
             else 400
             if err_code == "BAD_REQUEST"
             else 401

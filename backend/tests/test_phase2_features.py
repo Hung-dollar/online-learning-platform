@@ -861,8 +861,8 @@ with app.app_context():
     mig_dir = os.path.join(os.path.dirname(__file__), "..", "migrations")
     sd = ScriptDirectory(mig_dir)
     check(
-        "Single head is '010_security_and_study_tracking'",
-        sd.get_heads() == ["010_security_and_study_tracking"],
+        "Single head is '011_user_ban_status'",
+        sd.get_heads() == ["011_user_ban_status"],
     )
 
     _test_upload_dir.cleanup()

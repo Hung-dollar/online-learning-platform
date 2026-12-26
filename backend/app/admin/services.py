@@ -11,12 +11,14 @@ from sqlalchemy import func, or_
 
 from app.admin.models import AuditLog
 from app.auth.models import User
+from app.auth.services import EMAIL_RE
 from app.core.database import db
 from app.courses.models import Course, CourseTeacher, Enrollment, EnrollmentRequest
 from app.discussions.discussion_models import Discussion, DiscussionReply
-from app.lectures.models import CourseMaterial, Lecture
+from app.lectures.models import CourseMaterial, Lecture, LectureCompletion, LectureStudy
 from app.quizzes.models import Quiz, QuizAttempt
 from app.video_calls.video_session import VideoSession
+from werkzeug.security import generate_password_hash
 
 
 def _normalize_teacher_ids(teacher_ids) -> list[int]:
@@ -233,6 +235,132 @@ def update_user_role(user_id: int, new_role, admin_user):
     db.session.commit()
 
     return user, None, None, 200
+
+
+def create_user(email, password, full_name, role, admin_user):
+    """Admin tạo trực tiếp tài khoản learner hoặc teacher (ghi audit log)."""
+    if (
+        not isinstance(email, str)
+        or not isinstance(password, str)
+        or not isinstance(full_name, str)
+    ):
+        return None, "BAD_REQUEST", "Email, mật khẩu và họ tên phải là chuỗi văn bản", 400
+
+    normalized_email = email.strip().lower()
+    clean_name = full_name.strip()
+    clean_role = role.strip() if isinstance(role, str) else ""
+
+    if not normalized_email or not password or not clean_name:
+        return None, "BAD_REQUEST", "Vui lòng nhập đầy đủ email, mật khẩu và họ tên", 400
+    if len(normalized_email) > 255 or not EMAIL_RE.match(normalized_email):
+        return None, "BAD_REQUEST", "Địa chỉ email không đúng định dạng", 400
+    if clean_role not in ("learner", "teacher"):
+        return None, "BAD_REQUEST", "Vai trò chỉ chấp nhận 'learner' hoặc 'teacher'", 400
+    if len(clean_name) < 2 or len(clean_name) > 255:
+        return None, "BAD_REQUEST", "Họ và tên phải có độ dài từ 2 đến 255 ký tự", 400
+    if len(password) < 6 or len(password) > 128:
+        return None, "BAD_REQUEST", "Mật khẩu phải có độ dài từ 6 đến 128 ký tự", 400
+
+    if User.query.filter_by(email=normalized_email).first():
+        return None, "CONFLICT", "Email đã được sử dụng", 409
+
+    user = User(
+        email=normalized_email,
+        password_hash=generate_password_hash(password),
+        full_name=clean_name,
+        role=clean_role,
+        is_banned=False,
+        session_version=1,
+    )
+    db.session.add(user)
+    db.session.flush()
+    db.session.add(
+        AuditLog(
+            actor_id=admin_user.id,
+            action=f"CREATE_USER:{clean_role}",
+            target_type="user",
+            target_id=user.id,
+        )
+    )
+    db.session.commit()
+    return user, None, None, 201
+
+
+def set_user_ban_status(user_id: int, is_banned, admin_user):
+    """Cấm hoặc mở khóa tài khoản (chặn thao tác với Admin, tự thu hồi phiên khi cấm)."""
+    user = db.session.get(User, user_id)
+    if not user:
+        return None, "NOT_FOUND", "Không tìm thấy người dùng", 404
+
+    if not isinstance(is_banned, bool):
+        return None, "BAD_REQUEST", "is_banned phải là kiểu boolean", 400
+
+    if user.id == admin_user.id or user.role == "admin":
+        return (
+            None,
+            "FORBIDDEN",
+            "Không thể khóa tài khoản Quản trị viên",
+            403,
+        )
+
+    user.is_banned = is_banned
+    if is_banned:
+        user.session_version = (user.session_version or 1) + 1
+
+    db.session.add(
+        AuditLog(
+            actor_id=admin_user.id,
+            action="BAN_USER" if is_banned else "UNBAN_USER",
+            target_type="user",
+            target_id=user.id,
+        )
+    )
+    db.session.commit()
+    return user, None, None, 200
+
+
+def delete_user(user_id: int, admin_user):
+    """Xóa vĩnh viễn tài khoản learner/teacher và dọn sạch bản ghi liên quan."""
+    user = db.session.get(User, user_id)
+    if not user:
+        return False, "NOT_FOUND", "Không tìm thấy người dùng", 404
+
+    if user.id == admin_user.id or user.role == "admin":
+        return (
+            False,
+            "FORBIDDEN",
+            "Không thể xóa vĩnh viễn tài khoản Quản trị viên",
+            403,
+        )
+
+    CourseTeacher.query.filter_by(user_id=user.id).delete(synchronize_session=False)
+    Enrollment.query.filter_by(user_id=user.id).delete(synchronize_session=False)
+    EnrollmentRequest.query.filter_by(user_id=user.id).delete(synchronize_session=False)
+    LectureCompletion.query.filter_by(user_id=user.id).delete(synchronize_session=False)
+    LectureStudy.query.filter_by(user_id=user.id).delete(synchronize_session=False)
+    QuizAttempt.query.filter_by(user_id=user.id).delete(synchronize_session=False)
+    DiscussionReply.query.filter_by(author_id=user.id).delete(synchronize_session=False)
+    for topic in Discussion.query.filter_by(author_id=user.id).all():
+        DiscussionReply.query.filter_by(discussion_id=topic.id).delete(
+            synchronize_session=False
+        )
+        db.session.delete(topic)
+    VideoSession.query.filter_by(started_by=user.id).delete(synchronize_session=False)
+    CourseMaterial.query.filter_by(uploaded_by=user.id).update(
+        {"uploaded_by": None}, synchronize_session=False
+    )
+
+    db.session.delete(user)
+    db.session.add(
+        AuditLog(
+            actor_id=admin_user.id,
+            action="DELETE_USER",
+            target_type="user",
+            target_id=user_id,
+        )
+    )
+    db.session.commit()
+    return True, None, None, 200
 
 
 def get_users(q: str | None = None, page: int | None = None, limit: int | None = None):

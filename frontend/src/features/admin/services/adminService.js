@@ -54,6 +54,28 @@ export const adminService = {
     return data;
   },
 
+  async createUser({ email, password, full_name, role }) {
+    const { data } = await httpClient.post('/admin/users', {
+      email,
+      password,
+      full_name,
+      role,
+    });
+    return data;
+  },
+
+  async updateUserStatus(userId, isBanned) {
+    const { data } = await httpClient.patch(`/admin/users/${userId}/status`, {
+      is_banned: isBanned,
+    });
+    return data;
+  },
+
+  async deleteUser(userId) {
+    const { data } = await httpClient.delete(`/admin/users/${userId}`);
+    return data;
+  },
+
   async updateUserRole(userId, role) {
     if (USE_MOCK_AUTH) {
       return mockApi.updateUserRole(userId, role);

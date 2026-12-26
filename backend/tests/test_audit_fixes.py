@@ -390,6 +390,99 @@ class AuditFixesTestCase(unittest.TestCase):
         self.assertEqual(r.get_json()["error"]["code"], "PAYLOAD_TOO_LARGE")
         self.assertIn("25MB", r.get_json()["error"]["message"])
 
+    def test_admin_create_ban_unban_and_delete_user(self):
+        ac, acsrf = self._login("admin@audit.test", "admin123")
+        ah = {"X-CSRF-Token": acsrf}
+
+        # Admin cannot create 'admin' role directly
+        bad_role = ac.post(
+            "/api/admin/users",
+            json={
+                "email": "boss@audit.test",
+                "password": "password123",
+                "full_name": "Boss",
+                "role": "admin",
+            },
+            headers=ah,
+        )
+        self.assertEqual(bad_role.status_code, 400)
+
+        # Admin creates teacher directly
+        r_create = ac.post(
+            "/api/admin/users",
+            json={
+                "email": "newteacher@audit.test",
+                "password": "password123",
+                "full_name": "New Teacher",
+                "role": "teacher",
+            },
+            headers=ah,
+        )
+        self.assertEqual(r_create.status_code, 201)
+        new_uid = r_create.get_json()["user"]["id"]
+        self.assertEqual(r_create.get_json()["user"]["role"], "teacher")
+        self.assertFalse(r_create.get_json()["user"]["is_banned"])
+
+        # Duplicate email rejected 409
+        r_dup = ac.post(
+            "/api/admin/users",
+            json={
+                "email": "newteacher@audit.test",
+                "password": "password123",
+                "full_name": "Dup Teacher",
+                "role": "teacher",
+            },
+            headers=ah,
+        )
+        self.assertEqual(r_dup.status_code, 409)
+
+        # Created teacher logs in
+        tc, _ = self._login("newteacher@audit.test", "password123")
+        self.assertEqual(tc.get("/api/auth/me").status_code, 200)
+
+        # Admin cannot ban or delete self
+        self.assertEqual(
+            ac.patch(f"/api/admin/users/{self.admin.id}/status", json={"is_banned": True}, headers=ah).status_code,
+            403,
+        )
+        self.assertEqual(
+            ac.delete(f"/api/admin/users/{self.admin.id}", headers=ah).status_code,
+            403,
+        )
+
+        # Ban revokes active session immediately & blocks login
+        r_ban = ac.patch(
+            f"/api/admin/users/{new_uid}/status",
+            json={"is_banned": True},
+            headers=ah,
+        )
+        self.assertEqual(r_ban.status_code, 200)
+        self.assertTrue(r_ban.get_json()["user"]["is_banned"])
+        self.assertEqual(tc.get("/api/auth/me").status_code, 401)
+        r_login_banned = self.app.test_client().post(
+            "/api/auth/login",
+            json={"email": "newteacher@audit.test", "password": "password123"},
+        )
+        self.assertEqual(r_login_banned.status_code, 403)
+        self.assertEqual(r_login_banned.get_json()["error"]["code"], "ACCOUNT_BANNED")
+
+        # Unban restores login
+        r_unban = ac.patch(
+            f"/api/admin/users/{new_uid}/status",
+            json={"is_banned": False},
+            headers=ah,
+        )
+        self.assertEqual(r_unban.status_code, 200)
+        self.assertFalse(r_unban.get_json()["user"]["is_banned"])
+        tc2, _ = self._login("newteacher@audit.test", "password123")
+        self.assertEqual(tc2.get("/api/auth/me").status_code, 200)
+
+        # Permanent delete cleans up user and returns 404 on repeat
+        r_del = ac.delete(f"/api/admin/users/{new_uid}", headers=ah)
+        self.assertEqual(r_del.status_code, 200)
+        self.assertIsNone(db.session.get(User, new_uid))
+        self.assertEqual(ac.delete(f"/api/admin/users/{new_uid}", headers=ah).status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

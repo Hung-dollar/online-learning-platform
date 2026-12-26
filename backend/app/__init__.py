@@ -165,6 +165,9 @@ def create_app():
         if not user or session.get("session_version", 1) != (user.session_version or 1):
             session.clear()
             abort(401)
+        if user.is_banned:
+            session.clear()
+            abort(403, description="Tài khoản của bạn đã bị khóa bởi quản trị viên")
 
     for module in (topics, replies, video):
         tv3.register_blueprint(module)
