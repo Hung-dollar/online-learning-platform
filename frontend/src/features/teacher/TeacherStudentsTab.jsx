@@ -1,13 +1,18 @@
 import {
   BarChart3,
   BookOpen,
+  Check,
+  ChevronDown,
   ClipboardCheck,
   Download,
   Eye,
+  Filter,
+  Search,
   UserMinus,
   Users,
+  X,
 } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Badge } from '../../shared/ui/Badge';
 import { ErrorAlert } from '../../shared/ui/ErrorAlert';
@@ -39,6 +44,162 @@ function escapeCsvCell(value) {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;
+}
+
+function QuizFilterDropdown({ quizzes, value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const containerRef = useRef(null);
+
+  const selectedQuiz =
+    value === 'all' ? null : quizzes.find((q) => String(q.id) === value) || null;
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleClickOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
+
+  const filteredQuizzes = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return quizzes;
+    return quizzes.filter((item) => (item.title || '').toLowerCase().includes(q));
+  }, [quizzes, search]);
+
+  const handleSelect = (nextValue) => {
+    onChange(nextValue);
+    setOpen(false);
+    setSearch('');
+  };
+
+  return (
+    <div ref={containerRef} className="relative flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={`inline-flex items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium transition-colors ${
+          selectedQuiz
+            ? 'border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100'
+            : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+        }`}
+      >
+        <Filter className="h-3.5 w-3.5 shrink-0" />
+        <span className="max-w-[200px] truncate">
+          {selectedQuiz ? selectedQuiz.title : 'Tất cả bài kiểm tra'}
+        </span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {selectedQuiz ? (
+        <button
+          type="button"
+          onClick={() => handleSelect('all')}
+          title="Bỏ lọc bài kiểm tra"
+          aria-label="Bỏ lọc bài kiểm tra"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-500 transition-colors hover:border-slate-400 hover:bg-slate-50 hover:text-slate-800"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      ) : null}
+
+      {open ? (
+        <div
+          role="listbox"
+          className="absolute top-full right-0 z-30 mt-1.5 w-80 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg"
+        >
+          {quizzes.length > 4 ? (
+            <div className="border-b border-slate-200 p-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Tìm nhanh bài kiểm tra..."
+                  className="w-full rounded-md border border-slate-200 bg-slate-50 py-1.5 pr-2.5 pl-8 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:bg-white"
+                />
+              </div>
+            </div>
+          ) : null}
+
+          <div className="max-h-64 overflow-y-auto p-1.5">
+            <button
+              type="button"
+              role="option"
+              aria-selected={value === 'all'}
+              onClick={() => handleSelect('all')}
+              className={`flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-xs transition-colors ${
+                value === 'all'
+                  ? 'bg-blue-50 font-semibold text-blue-800'
+                  : 'text-slate-800 hover:bg-slate-50'
+              }`}
+            >
+              <span>Tổng quan tất cả bài kiểm tra</span>
+              {value === 'all' ? <Check className="h-4 w-4 shrink-0 text-blue-700" /> : null}
+            </button>
+
+            <div className="my-1.5 border-t border-slate-200" />
+            <p className="px-3 py-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+              Lọc theo bài kiểm tra ({quizzes.length})
+            </p>
+
+            {filteredQuizzes.length === 0 ? (
+              <p className="px-3 py-3 text-center text-xs text-slate-500">
+                Không tìm thấy bài kiểm tra phù hợp.
+              </p>
+            ) : (
+              filteredQuizzes.map((q) => {
+                const isSelected = String(q.id) === value;
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => handleSelect(String(q.id))}
+                    className={`flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left transition-colors ${
+                      isSelected
+                        ? 'bg-blue-50 text-blue-800'
+                        : 'text-slate-800 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className={`truncate text-xs ${isSelected ? 'font-semibold' : 'font-medium'}`}>
+                        {q.title}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {q.duration_minutes} phút
+                        {q.question_count !== undefined ? ` · ${q.question_count} câu` : ''}
+                      </p>
+                    </div>
+                    {isSelected ? <Check className="h-4 w-4 shrink-0 text-blue-700" /> : null}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function buildStudentQuizSummary(resultsByQuiz) {
@@ -134,8 +295,7 @@ export function TeacherStudentsTab({
     [quizzes, selectedQuizId],
   );
 
-  const handleQuizFilterChange = async (e) => {
-    const val = e.target.value;
+  const handleQuizFilterChange = async (val) => {
     setSelectedQuizId(val);
     if (val === 'all') return;
     const quiz = quizzes.find((q) => String(q.id) === val);
@@ -272,19 +432,11 @@ export function TeacherStudentsTab({
 
           <div className="flex flex-wrap items-center gap-2">
             {quizzes.length > 0 ? (
-              <select
+              <QuizFilterDropdown
+                quizzes={quizzes}
                 value={selectedQuizId}
                 onChange={handleQuizFilterChange}
-                aria-label="Lọc theo bài kiểm tra"
-                className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-blue-700"
-              >
-                <option value="all">Tổng quan tất cả bài kiểm tra</option>
-                {quizzes.map((q) => (
-                  <option key={q.id} value={String(q.id)}>
-                    Lọc: {q.title}
-                  </option>
-                ))}
-              </select>
+              />
             ) : null}
 
             {students.length > 0 ? (
