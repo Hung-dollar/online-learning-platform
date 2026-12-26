@@ -53,7 +53,7 @@ export function AdminLogsPanel({
               type="text"
               value={activeQuery}
               onChange={(e) => setActiveQuery(e.target.value)}
-              placeholder="Lọc action, target_type..."
+              placeholder="Lọc email, action, đối tượng..."
               className="w-full rounded-md border border-slate-300 py-2 pr-3 pl-9 text-sm text-slate-950 placeholder:text-slate-400 outline-none transition-colors focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
             />
           </div>

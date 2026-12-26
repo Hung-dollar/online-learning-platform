@@ -3,12 +3,17 @@ import { AlertTriangle } from 'lucide-react';
 const FRIENDLY_HINTS = {
   UNAUTHORIZED: 'Vui lòng kiểm tra lại thông tin đăng nhập hoặc thử đăng nhập lại.',
   FORBIDDEN: 'Tài khoản của bạn không có quyền thực hiện thao tác này.',
+  ACCOUNT_BANNED: 'Vui lòng liên hệ Quản trị viên nếu bạn cho rằng đây là nhầm lẫn.',
+  RATE_LIMITED: 'Hệ thống tạm thời giới hạn để bảo vệ tài khoản. Vui lòng thử lại sau 1 phút.',
   CSRF_ERROR: 'Phiên làm việc đã thay đổi. Vui lòng tải lại trang và thử lại.',
   NETWORK_ERROR: 'Vui lòng kiểm tra kết nối mạng và thử lại sau giây lát.',
   TIMEOUT: 'Máy chủ phản hồi chậm. Vui lòng thử lại sau.',
   TIME_EXPIRED: 'Thời gian làm bài đã hết theo đồng hồ hệ thống.',
   QUIZ_CLOSED: 'Bài kiểm tra này đã đóng vì quá hạn nộp.',
   ALREADY_SUBMITTED: 'Bài làm này đã được nộp trước đó.',
+  ATTEMPT_IN_PROGRESS: 'Hãy hoàn thành và nộp lượt làm bài hiện tại trước khi xem đáp án.',
+  STUDY_TIME_INSUFFICIENT: 'Hãy tiếp tục đọc bài giảng đến khi đủ thời gian quy định.',
+  PAYLOAD_TOO_LARGE: 'Vui lòng chọn tệp có dung lượng nhỏ hơn giới hạn cho phép.',
 };
 
 export function ErrorAlert({ error, onRetry = null, className = '' }) {

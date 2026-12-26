@@ -208,6 +208,9 @@ export function AdminCoursesPanel({ courses = [], users = [], onChanged }) {
                     />
                     <span>
                       {t.full_name} <span className="text-xs text-slate-500">({t.email})</span>
+                      {t.is_banned ? (
+                        <span className="ml-1.5 text-xs font-medium text-rose-700">(Đã cấm)</span>
+                      ) : null}
                     </span>
                   </label>
                 ))}

@@ -390,14 +390,15 @@ def get_users(q: str | None = None, page: int | None = None, limit: int | None =
 
 
 def get_audit_logs(q: str | None = None, page: int | None = None, limit: int | None = None):
-    """Lấy nhật ký hệ thống mới nhất trước, hỗ trợ tìm kiếm & phân trang tùy chọn."""
+    """Lấy nhật ký hệ thống mới nhất trước, hỗ trợ tìm kiếm (action, target, actor email) & phân trang."""
     query = AuditLog.query
     if q and q.strip():
         pattern = f"%{q.strip()}%"
-        query = query.filter(
+        query = query.outerjoin(User, User.id == AuditLog.actor_id).filter(
             or_(
                 AuditLog.action.ilike(pattern),
                 AuditLog.target_type.ilike(pattern),
+                User.email.ilike(pattern),
             )
         )
     query = query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
