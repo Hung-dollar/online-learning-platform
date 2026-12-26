@@ -19,6 +19,8 @@ import { useToast } from '../../../shared/ui/toastContext';
 import { formatDateTime, getRoleBadgeVariant, getRoleLabel } from '../../../shared/utils/formatters';
 import { useAuth } from '../../auth/context/authContext';
 import { authService } from '../../auth/services/authService';
+import { QuizAttemptReviewModal } from '../../quizzes/components/QuizAttemptReviewModal';
+import { quizService } from '../../quizzes/services/quizService';
 import { profileService } from '../services/profileService';
 
 function StatBox({ icon: Icon, label, value }) {
@@ -31,6 +33,13 @@ function StatBox({ icon: Icon, label, value }) {
         <p className="text-xs font-medium text-slate-600">{label}</p>
         <p className="text-xl font-semibold text-slate-950">{value}</p>
       </div>
+
+      <QuizAttemptReviewModal
+        isOpen={reviewOpen}
+        onClose={() => setReviewOpen(false)}
+        loading={loadingReview}
+        reviewData={reviewData}
+      />
     </div>
   );
 }
@@ -53,6 +62,25 @@ export function ProfilePage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState(null);
+
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [loadingReview, setLoadingReview] = useState(false);
+  const [reviewData, setReviewData] = useState(null);
+
+  const openAttemptReview = async (quizId, attemptId) => {
+    setLoadingReview(true);
+    setReviewOpen(true);
+    setReviewData(null);
+    try {
+      const detail = await quizService.getAttemptDetail(quizId, attemptId);
+      setReviewData(detail);
+    } catch (err) {
+      toast.error(err.message || 'Không thể tải chi tiết lượt làm bài');
+      setReviewOpen(false);
+    } finally {
+      setLoadingReview(false);
+    }
+  };
 
   const loadDashboard = useCallback(async () => {
     setDashError(null);
@@ -285,12 +313,13 @@ export function ProfilePage() {
                           {formatDateTime(a.submitted_at)}
                         </td>
                         <td className="px-4 py-2.5 text-right">
-                          <Link
-                            to={`/courses/${a.course_id}/quizzes/${a.quiz_id}`}
+                          <button
+                            type="button"
+                            onClick={() => openAttemptReview(a.quiz_id, a.attempt_id)}
                             className="text-xs font-medium text-blue-700 hover:underline"
                           >
                             Xem lại
-                          </Link>
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -474,6 +503,13 @@ export function ProfilePage() {
           </form>
         </section>
       </div>
+
+      <QuizAttemptReviewModal
+        isOpen={reviewOpen}
+        onClose={() => setReviewOpen(false)}
+        loading={loadingReview}
+        reviewData={reviewData}
+      />
     </div>
   );
 }

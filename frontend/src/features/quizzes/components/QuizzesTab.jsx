@@ -1,12 +1,24 @@
-import { ArrowRight, ClipboardCheck, Clock, Edit3, HelpCircle, Lock, Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import {
+  ArrowRight,
+  ClipboardCheck,
+  Clock,
+  Edit3,
+  Eye,
+  HelpCircle,
+  Lock,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { Badge } from '../../../shared/ui/Badge';
 import { EmptyState } from '../../../shared/ui/EmptyState';
 import { Modal } from '../../../shared/ui/Modal';
 import { useToast } from '../../../shared/ui/toastContext';
+import { formatDateTime } from '../../../shared/utils/formatters';
 import { quizService } from '../services/quizService';
+import { QuizAttemptReviewModal } from './QuizAttemptReviewModal';
 import { QuizBuilderModal } from './QuizBuilderModal';
 
 export function QuizzesTab({
@@ -25,8 +37,58 @@ export function QuizzesTab({
   const [loadingEditId, setLoadingEditId] = useState(null);
   const [deletingQuiz, setDeletingQuiz] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [attemptsByQuiz, setAttemptsByQuiz] = useState({});
+  const [pickerQuiz, setPickerQuiz] = useState(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [loadingReview, setLoadingReview] = useState(false);
+  const [reviewData, setReviewData] = useState(null);
 
   const canAccess = isCourseTeacher || userRole === 'admin' || isEnrolled;
+  const quizKey = quizzes.map((q) => q.id).join(',');
+
+  useEffect(() => {
+    if (userRole !== 'learner' || !isEnrolled || !quizKey) return undefined;
+    let active = true;
+    const ids = quizKey.split(',').map(Number);
+    Promise.all(
+      ids.map((id) =>
+        quizService
+          .getQuizResults(id)
+          .then((res) => [id, res.results || []])
+          .catch(() => [id, []]),
+      ),
+    ).then((entries) => {
+      if (active) setAttemptsByQuiz(Object.fromEntries(entries));
+    });
+    return () => {
+      active = false;
+    };
+  }, [userRole, isEnrolled, quizKey]);
+
+  const openAttemptReview = async (targetQuizId, attemptId) => {
+    setPickerQuiz(null);
+    setLoadingReview(true);
+    setReviewOpen(true);
+    setReviewData(null);
+    try {
+      const detail = await quizService.getAttemptDetail(targetQuizId, attemptId);
+      setReviewData(detail);
+    } catch (err) {
+      toast.error(err.message || 'Không thể tải chi tiết lượt làm bài');
+      setReviewOpen(false);
+    } finally {
+      setLoadingReview(false);
+    }
+  };
+
+  const handleReviewClick = (quiz, attempts) => {
+    if (!attempts.length) return;
+    if (attempts.length === 1) {
+      openAttemptReview(quiz.id, attempts[0].attempt_id);
+      return;
+    }
+    setPickerQuiz({ quiz, attempts });
+  };
 
   const handleCreateOrUpdateQuiz = async (payload) => {
     if (editingQuiz) {
@@ -161,6 +223,8 @@ export function QuizzesTab({
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {quizzes.map((quiz) => {
             const count = quiz.question_count ?? quiz.questions?.length;
+            const attempts = userRole === 'learner' ? attemptsByQuiz[quiz.id] || [] : [];
+            const hasAttempts = attempts.length > 0;
             return (
               <div
                 key={quiz.id}
@@ -210,14 +274,38 @@ export function QuizzesTab({
                       <span className="text-slate-500">{quiz.attempt_count} lượt nộp</span>
                     ) : null}
                   </div>
+                  {hasAttempts ? (
+                    <div className="mt-3">
+                      <Badge variant="emerald">
+                        Đã nộp {attempts.length} lần · Gần nhất {attempts[0].score}/
+                        {attempts[0].max_score}
+                      </Badge>
+                    </div>
+                  ) : null}
                 </div>
 
-                <div className="mt-5 border-t border-slate-200 pt-4">
+                <div className="mt-5 flex flex-wrap gap-2 border-t border-slate-200 pt-4">
+                  {hasAttempts ? (
+                    <button
+                      type="button"
+                      onClick={() => handleReviewClick(quiz, attempts)}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-blue-300 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-800 transition-colors hover:bg-blue-100"
+                    >
+                      <Eye className="h-4 w-4" />
+                      Xem lại bài làm
+                    </button>
+                  ) : null}
                   <Link
                     to={`/courses/${courseId}/quizzes/${quiz.id}`}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800"
+                    className={`inline-flex items-center justify-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800 ${
+                      hasAttempts ? 'flex-1' : 'w-full'
+                    }`}
                   >
-                    {isCourseTeacher ? 'Xem đề & Kết quả' : 'Bắt đầu làm bài'}
+                    {isCourseTeacher
+                      ? 'Xem đề & Kết quả'
+                      : hasAttempts
+                        ? 'Làm lại bài'
+                        : 'Bắt đầu làm bài'}
                     <ArrowRight className="h-4 w-4" />
                   </Link>
                 </div>
@@ -268,6 +356,38 @@ export function QuizzesTab({
           </button>
         </div>
       </Modal>
+      <Modal
+        isOpen={Boolean(pickerQuiz)}
+        onClose={() => setPickerQuiz(null)}
+        title={`Lịch sử làm bài — ${pickerQuiz?.quiz?.title || ''}`}
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-2">
+          {(pickerQuiz?.attempts || []).map((item) => (
+            <button
+              key={item.attempt_id}
+              type="button"
+              onClick={() => openAttemptReview(pickerQuiz.quiz.id, item.attempt_id)}
+              className="flex w-full items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left text-sm transition-colors hover:border-blue-400 hover:bg-blue-50"
+            >
+              <div>
+                <p className="font-medium text-slate-900">Lượt làm #{item.attempt_id}</p>
+                <p className="text-xs text-slate-600">{formatDateTime(item.submitted_at)}</p>
+              </div>
+              <Badge variant="emerald">
+                {item.score}/{item.max_score}
+              </Badge>
+            </button>
+          ))}
+        </div>
+      </Modal>
+
+      <QuizAttemptReviewModal
+        isOpen={reviewOpen}
+        onClose={() => setReviewOpen(false)}
+        loading={loadingReview}
+        reviewData={reviewData}
+      />
     </div>
   );
 }
