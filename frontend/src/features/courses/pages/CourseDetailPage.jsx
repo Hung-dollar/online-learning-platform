@@ -354,7 +354,6 @@ export function CourseDetailPage() {
                 students={students}
                 lectures={lectures}
                 quizzes={quizzes}
-                onOpenVideo={() => handleSelectTab('video')}
                 onStudentsChanged={loadCourseDetail}
               />
               </>

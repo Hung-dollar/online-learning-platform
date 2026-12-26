@@ -1,4 +1,4 @@
-import { BookOpen, ClipboardCheck, UserMinus, Users, Video } from 'lucide-react';
+import { BookOpen, ClipboardCheck, UserMinus, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
 import { ErrorAlert } from '../../shared/ui/ErrorAlert';
@@ -27,7 +27,6 @@ export function TeacherStudentsTab({
   students = [],
   lectures = [],
   quizzes = [],
-  onOpenVideo,
   onStudentsChanged,
 }) {
   const toast = useToast();
@@ -104,15 +103,6 @@ export function TeacherStudentsTab({
               Tiến độ = số bài kiểm tra đã nộp / tổng số bài kiểm tra (kèm điểm cao nhất).
             </p>
           </div>
-          {onOpenVideo ? (
-            <button
-              type="button"
-              onClick={onOpenVideo}
-              className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800"
-            >
-              <Video className="h-4 w-4" /> Mở lớp học video
-            </button>
-          ) : null}
         </div>
 
         {error ? <ErrorAlert error={error} /> : null}
