@@ -26,6 +26,9 @@ function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex 
   const [body, setBody] = useState(initialLecture?.body || '');
   const [orderIndex, setOrderIndex] = useState(initialLecture?.order_index || defaultOrderIndex);
   const [editorTab, setEditorTab] = useState('write');
+  const [showImageUrlBar, setShowImageUrlBar] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [imageAltInput, setImageAltInput] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
@@ -33,27 +36,50 @@ function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex 
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
 
-  const insertAtCursor = (snippet, cursorOffset = null) => {
+  const insertBlock = (markdownBlock) => {
     const el = textareaRef.current;
     if (!el) {
-      setBody((prev) => (prev ? `${prev}\n${snippet}` : snippet));
+      setBody((prev) => {
+        const trimmedEnd = prev.replace(/\s+$/, '');
+        return trimmedEnd ? `${trimmedEnd}\n\n${markdownBlock}\n` : `${markdownBlock}\n`;
+      });
       return;
     }
-    const start = el.selectionStart ?? body.length;
     const end = el.selectionEnd ?? body.length;
-    const next = `${body.slice(0, start)}${snippet}${body.slice(end)}`;
+    const isAtLineEnd = end >= body.length || body[end] === '\n';
+    const nextNewline = isAtLineEnd ? end : body.indexOf('\n', end);
+    const insertPos = nextNewline === -1 ? body.length : nextNewline;
+    const before = body.slice(0, insertPos);
+    const after = body.slice(insertPos);
+    const leading =
+      before.length === 0
+        ? ''
+        : before.endsWith('\n\n')
+          ? ''
+          : before.endsWith('\n')
+            ? '\n'
+            : '\n\n';
+    const trailing =
+      after.length === 0
+        ? '\n'
+        : after.startsWith('\n\n')
+          ? ''
+          : after.startsWith('\n')
+            ? '\n'
+            : '\n\n';
+    const next = `${before}${leading}${markdownBlock}${trailing}${after}`;
+    const cursorPos = before.length + leading.length + markdownBlock.length + trailing.length;
     setBody(next);
     requestAnimationFrame(() => {
       el.focus();
-      const pos = cursorOffset !== null ? start + cursorOffset : start + snippet.length;
-      el.setSelectionRange(pos, pos);
+      el.setSelectionRange(cursorPos, cursorPos);
     });
   };
 
   const wrapSelection = (prefix, suffix, placeholder) => {
     const el = textareaRef.current;
     if (!el) {
-      insertAtCursor(`${prefix}${placeholder}${suffix}`);
+      setBody((prev) => `${prev}${prev ? ' ' : ''}${prefix}${placeholder}${suffix}`);
       return;
     }
     const start = el.selectionStart ?? body.length;
@@ -83,8 +109,7 @@ function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex 
     try {
       const res = await lectureService.uploadImage(file);
       const label = (file.name || 'Hình minh họa').replace(/\.[^.]+$/, '');
-      const needsLeadingNewline = body.length > 0 && !body.endsWith('\n');
-      insertAtCursor(`${needsLeadingNewline ? '\n' : ''}![${label}](${res.url})\n`);
+      insertBlock(`![${label}](${res.url})`);
       setEditorTab('write');
     } catch (err) {
       setError(err);
@@ -111,8 +136,19 @@ function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex 
     await uploadAndInsertImage(file);
   };
 
-  const handleInsertImageUrl = () => {
-    insertAtCursor('\n![Mô tả ảnh](https://example.com/image.png)\n', 3);
+  const handleConfirmImageUrl = () => {
+    setError(null);
+    const url = imageUrlInput.trim();
+    if (!/^https?:\/\/\S+$/i.test(url)) {
+      setError('Liên kết ảnh phải bắt đầu bằng http:// hoặc https:// và không chứa khoảng trắng');
+      return;
+    }
+    const alt = imageAltInput.trim() || 'Hình minh họa';
+    insertBlock(`![${alt}](${url})`);
+    setImageUrlInput('');
+    setImageAltInput('');
+    setShowImageUrlBar(false);
+    setEditorTab('write');
   };
 
   const handleSubmit = async (e) => {
@@ -250,7 +286,7 @@ function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex 
             <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50 px-2 py-1.5">
               <button
                 type="button"
-                onClick={() => insertAtCursor('\n## Tiêu đề mục\n')}
+                onClick={() => insertBlock('## Tiêu đề mục')}
                 title="Chèn tiêu đề"
                 className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
               >
@@ -266,7 +302,7 @@ function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex 
               </button>
               <button
                 type="button"
-                onClick={() => insertAtCursor('\n- Ý thứ nhất\n- Ý thứ hai\n')}
+                onClick={() => insertBlock('- Ý thứ nhất\n- Ý thứ hai')}
                 title="Chèn danh sách"
                 className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
               >
@@ -282,9 +318,13 @@ function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex 
               </button>
               <button
                 type="button"
-                onClick={handleInsertImageUrl}
+                onClick={() => setShowImageUrlBar((prev) => !prev)}
                 title="Chèn ảnh bằng liên kết URL"
-                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
+                className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors ${
+                  showImageUrlBar
+                    ? 'bg-blue-100 text-blue-800'
+                    : 'text-slate-700 hover:bg-slate-200'
+                }`}
               >
                 <Link2 className="h-3.5 w-3.5" /> Ảnh URL
               </button>
@@ -313,6 +353,51 @@ function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex 
                 onChange={handleFileChange}
               />
             </div>
+
+            {showImageUrlBar ? (
+              <div
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleConfirmImageUrl();
+                  }
+                }}
+                className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-blue-50/60 px-2.5 py-2"
+              >
+                <input
+                  type="url"
+                  value={imageUrlInput}
+                  onChange={(e) => setImageUrlInput(e.target.value)}
+                  placeholder="Dán liên kết ảnh (https://...)"
+                  className="min-w-[200px] flex-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900 outline-none focus:border-blue-600"
+                />
+                <input
+                  type="text"
+                  value={imageAltInput}
+                  onChange={(e) => setImageAltInput(e.target.value)}
+                  placeholder="Mô tả ảnh (tùy chọn)"
+                  className="w-40 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900 outline-none focus:border-blue-600"
+                />
+                <button
+                  type="button"
+                  onClick={handleConfirmImageUrl}
+                  className="rounded bg-blue-700 px-3 py-1 text-xs font-medium text-white hover:bg-blue-800"
+                >
+                  Chèn ảnh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowImageUrlBar(false);
+                    setImageUrlInput('');
+                    setImageAltInput('');
+                  }}
+                  className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  Hủy
+                </button>
+              </div>
+            ) : null}
 
             {editorTab === 'write' ? (
               <textarea
