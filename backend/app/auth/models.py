@@ -13,6 +13,9 @@ class User(db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     full_name = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(20), nullable=False, default="learner")
+    session_version = db.Column(
+        db.Integer, nullable=False, default=1, server_default="1"
+    )
     created_at = db.Column(
         db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
     )

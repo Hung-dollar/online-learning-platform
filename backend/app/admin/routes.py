@@ -54,7 +54,7 @@ def _serialize_admin_course(course) -> dict:
 @require_role("admin")
 def admin_create_course():
     data = request.get_json(silent=True)
-    if not data:
+    if not isinstance(data, dict) or not data:
         return (
             jsonify(
                 {
@@ -72,21 +72,14 @@ def admin_create_course():
     description = data.get("description", "")
     teacher_ids = data.get("teacher_ids", [])
 
-    if not title:
+    course, error = create_course(title, description, teacher_ids, g.current_user)
+    if error:
         return (
             jsonify(
-                {
-                    "error": {
-                        "code": "BAD_REQUEST",
-                        "message": "Thiếu trường bắt buộc: title",
-                        "details": {},
-                    }
-                }
+                {"error": {"code": "BAD_REQUEST", "message": error, "details": {}}}
             ),
             400,
         )
-
-    course = create_course(title, description, teacher_ids, g.current_user)
 
     return jsonify({"course": _serialize_admin_course(course)}), 201
 
@@ -167,7 +160,7 @@ def admin_list_users():
 @require_role("admin")
 def admin_update_role(user_id):
     data = request.get_json(silent=True)
-    if not data:
+    if not isinstance(data, dict) or not data:
         return (
             jsonify(
                 {
@@ -182,7 +175,7 @@ def admin_update_role(user_id):
         )
 
     new_role = data.get("role")
-    if not new_role:
+    if not isinstance(new_role, str) or not new_role.strip():
         return (
             jsonify(
                 {
@@ -196,11 +189,13 @@ def admin_update_role(user_id):
             400,
         )
 
-    user, error = update_user_role(user_id, new_role, g.current_user)
-    if error:
+    user, err_code, err_msg, status = update_user_role(
+        user_id, new_role.strip(), g.current_user
+    )
+    if err_code:
         return (
-            jsonify({"error": {"code": "BAD_REQUEST", "message": error, "details": {}}}),
-            400,
+            jsonify({"error": {"code": err_code, "message": err_msg, "details": {}}}),
+            status,
         )
 
     return jsonify({"user": user.to_dict()}), 200

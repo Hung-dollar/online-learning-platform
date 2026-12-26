@@ -90,7 +90,8 @@ export function VideoCallTab({ courseId, course, isCourseTeacher, isEnrolled }) 
   const [leftRoom, setLeftRoom] = useState(false);
   const [history, setHistory] = useState([]);
 
-  const canJoin = isCourseTeacher || isEnrolled;
+  const canModerate = isCourseTeacher || user?.role === 'admin';
+  const canJoin = canModerate || isEnrolled;
   const teacherIds = (course?.teachers || []).map((t) => t.id);
 
   useEffect(() => {
@@ -174,7 +175,7 @@ export function VideoCallTab({ courseId, course, isCourseTeacher, isEnrolled }) 
         </div>
         {error ? <ErrorAlert error={error} className="mb-3" /> : null}
         <ClassroomStage teacherIds={teacherIds}>
-          <ClassroomControls canShareScreen={isCourseTeacher} />
+          <ClassroomControls canShareScreen={canModerate} />
         </ClassroomStage>
       </LiveKitRoom>
     );
@@ -188,7 +189,7 @@ export function VideoCallTab({ courseId, course, isCourseTeacher, isEnrolled }) 
         </div>
         <h3 className="text-base font-semibold text-slate-950">Phòng học video trực tuyến</h3>
         <p className="mx-auto mt-1.5 max-w-lg text-sm text-slate-600">
-          {isCourseTeacher
+          {canModerate
             ? 'Mở lớp học để học viên đã ghi danh có thể tham gia.'
             : 'Tham gia lớp học trực tuyến cùng giáo viên và bạn học.'}
         </p>
@@ -206,7 +207,7 @@ export function VideoCallTab({ courseId, course, isCourseTeacher, isEnrolled }) 
             ? 'Đang kết nối...'
             : leftRoom
               ? 'Vào lại lớp học'
-              : isCourseTeacher
+              : canModerate
                 ? 'Mở lớp học'
                 : 'Vào lớp học'}
         </button>

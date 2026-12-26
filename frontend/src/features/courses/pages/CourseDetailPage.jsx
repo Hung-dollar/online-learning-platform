@@ -163,6 +163,7 @@ export function CourseDetailPage() {
   const isCourseTeacher =
     user?.role === 'teacher' &&
     (course.teachers || []).some((t) => t.id === user.id);
+  const canManageCourse = isCourseTeacher || user?.role === 'admin';
   const isEnrolled = Boolean(course.is_enrolled);
 
   const tabs = [
@@ -171,7 +172,7 @@ export function CourseDetailPage() {
     { id: 'quizzes', label: 'Bài kiểm tra', count: quizzes.length, icon: ClipboardCheck },
     { id: 'discussions', label: 'Thảo luận', icon: MessageSquare },
     { id: 'video', label: 'Phòng học Video', icon: Video },
-    ...(isCourseTeacher || user?.role === 'admin'
+    ...(canManageCourse
       ? [{ id: 'students', label: pending.length ? `Quản lý học viên (${pending.length} chờ duyệt)` : 'Quản lý học viên', count: students.length, icon: Users }]
       : []),
   ];
@@ -199,7 +200,11 @@ export function CourseDetailPage() {
                   <CheckCircle2 className="h-3 w-3" /> Đã ghi danh
                 </Badge>
               ) : null}
-              {isCourseTeacher ? <Badge variant="blue">Giảng viên phụ trách</Badge> : null}
+              {isCourseTeacher ? (
+                <Badge variant="blue">Giảng viên phụ trách</Badge>
+              ) : user?.role === 'admin' ? (
+                <Badge variant="rose">Quản trị viên</Badge>
+              ) : null}
             </div>
             <h1 className="text-2xl font-semibold tracking-tight text-slate-950">
               {course.title}
@@ -364,9 +369,9 @@ export function CourseDetailPage() {
               </Suspense>
             ) : null}
 
-            {activeTab === 'students' && (isCourseTeacher || user?.role === 'admin') ? (
+            {activeTab === 'students' && canManageCourse ? (
               <>
-                {isCourseTeacher && pending.length > 0 && (
+                {canManageCourse && pending.length > 0 && (
                   <section className="mb-5 rounded-lg border border-slate-300 bg-white p-5">
                     <h2 className="font-semibold">Yêu cầu vào lớp ({pending.length})</h2>
                     {pending.map((student) => (

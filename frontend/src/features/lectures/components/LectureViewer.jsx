@@ -7,14 +7,17 @@ import {
   FileText,
   PlayCircle,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Badge } from '../../../shared/ui/Badge';
 import { MarkdownContent } from '../../../shared/ui/MarkdownContent';
 import { useToast } from '../../../shared/ui/toastContext';
 import { getYouTubeEmbedUrl, isDirectVideoUrl } from '../../../shared/utils/formatters';
+import { useAuth } from '../../auth/context/authContext';
+import { lectureService } from '../services/lectureService';
 
 const MIN_STUDY_SECONDS = 5 * 60;
+const HEARTBEAT_INTERVAL_SECONDS = 15;
 
 function formatDuration(totalSeconds) {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -24,25 +27,97 @@ function formatDuration(totalSeconds) {
 }
 
 function LectureCompletionControls({ lecture, togglingComplete, onToggleComplete }) {
+  const { user } = useAuth();
   const toast = useToast();
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const storageKey = `lecture_study_${user?.id || 'anon'}_${lecture.id}`;
+  const unsyncedDeltaRef = useRef(0);
+
+  const [elapsedSeconds, setElapsedSeconds] = useState(() => {
+    try {
+      const saved = Number(sessionStorage.getItem(storageKey));
+      if (Number.isFinite(saved) && saved > 0) {
+        return Math.min(MIN_STUDY_SECONDS, Math.floor(saved));
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 0;
+  });
   const [warningVisible, setWarningVisible] = useState(false);
+
+  // Khởi tạo / đồng bộ bộ đếm học tập phía server ngay khi mở bài giảng
+  useEffect(() => {
+    if (lecture.is_completed) return undefined;
+    let active = true;
+    lectureService
+      .heartbeatLecture(lecture.id, 0)
+      .then((res) => {
+        if (!active) return;
+        const serverElapsed = Math.min(
+          MIN_STUDY_SECONDS,
+          Math.max(0, Math.floor(Number(res?.elapsed_seconds) || 0)),
+        );
+        setElapsedSeconds((prev) => {
+          const next = Math.max(prev, serverElapsed);
+          try {
+            sessionStorage.setItem(storageKey, String(next));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        // Không chặn UI nếu nhịp heartbeat khởi tạo tạm thời lỗi
+      });
+    return () => {
+      active = false;
+    };
+  }, [lecture.id, lecture.is_completed, storageKey]);
 
   useEffect(() => {
     if (lecture.is_completed) return undefined;
 
+    const flushHeartbeat = () => {
+      const delta = unsyncedDeltaRef.current;
+      if (delta <= 0) return;
+      unsyncedDeltaRef.current = 0;
+      lectureService.heartbeatLecture(lecture.id, delta).catch(() => {
+        unsyncedDeltaRef.current += delta;
+      });
+    };
+
     const timer = setInterval(() => {
       if (document.hidden) return;
-      setElapsedSeconds((prev) => (prev < MIN_STUDY_SECONDS ? prev + 1 : prev));
+      setElapsedSeconds((prev) => {
+        if (prev >= MIN_STUDY_SECONDS) return prev;
+        const next = prev + 1;
+        unsyncedDeltaRef.current += 1;
+        try {
+          sessionStorage.setItem(storageKey, String(next));
+        } catch {
+          // ignore
+        }
+        if (
+          unsyncedDeltaRef.current >= HEARTBEAT_INTERVAL_SECONDS ||
+          next >= MIN_STUDY_SECONDS
+        ) {
+          flushHeartbeat();
+        }
+        return next;
+      });
     }, 1000);
 
-    return () => clearInterval(timer);
-  }, [lecture.is_completed]);
+    return () => {
+      clearInterval(timer);
+      flushHeartbeat();
+    };
+  }, [lecture.id, lecture.is_completed, storageKey]);
 
   const remainingSeconds = Math.max(0, MIN_STUDY_SECONDS - elapsedSeconds);
   const canCompleteNow = lecture.is_completed || remainingSeconds === 0;
 
-  const handleClick = () => {
+  const handleClick = async () => {
     if (lecture.is_completed) {
       onToggleComplete(lecture);
       return;
@@ -55,6 +130,15 @@ function LectureCompletionControls({ lecture, togglingComplete, onToggleComplete
       return;
     }
     setWarningVisible(false);
+    if (unsyncedDeltaRef.current > 0) {
+      const delta = unsyncedDeltaRef.current;
+      unsyncedDeltaRef.current = 0;
+      try {
+        await lectureService.heartbeatLecture(lecture.id, delta);
+      } catch {
+        // tiếp tục gọi complete để server trả thông báo chuẩn nếu chưa đủ
+      }
+    }
     onToggleComplete(lecture);
   };
 
@@ -169,6 +253,8 @@ export function LectureViewer({
               <iframe
                 src={youtubeEmbed}
                 title={lecture.title}
+                referrerPolicy="strict-origin-when-cross-origin"
+                sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
                 className="h-full w-full border-0"

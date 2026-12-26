@@ -110,7 +110,7 @@ def update_topic(course_id, topic):
 @topics.delete("/discussions/<int:discussion_id>")
 @topic_member
 def delete_topic(course_id, topic):
-    if topic.author_id != g.current_user.id and g.current_user.role != "teacher":
+    if topic.author_id != g.current_user.id and g.current_user.role not in ("teacher", "admin"):
         abort(403, description="Bạn không có quyền xóa chủ đề này.")
     db.session.delete(topic)
     db.session.commit()
@@ -120,8 +120,8 @@ def delete_topic(course_id, topic):
 @topics.patch("/discussions/<int:discussion_id>/pin")
 @topic_member
 def pin_topic(course_id, topic):
-    if g.current_user.role != "teacher":
-        abort(403, description="Chỉ giáo viên phụ trách mới có quyền ghim chủ đề.")
+    if g.current_user.role not in ("teacher", "admin"):
+        abort(403, description="Chỉ giáo viên phụ trách hoặc quản trị viên mới có quyền ghim chủ đề.")
     body = request.get_json(silent=True)
     if isinstance(body, dict) and "is_pinned" in body:
         if not isinstance(body["is_pinned"], bool):

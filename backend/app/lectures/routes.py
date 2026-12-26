@@ -20,6 +20,7 @@ from app.lectures.services import (
     delete_lecture,
     list_course_lectures,
     list_course_materials,
+    record_lecture_heartbeat,
     reorder_course_chapters,
     set_lecture_completion,
     update_lecture,
@@ -91,6 +92,26 @@ def edit_lecture(lecture_id):
 def remove_lecture(lecture_id):
     payload, err_code, err_msg, status = delete_lecture(
         lecture_id, g.current_user
+    )
+    if err_code:
+        return error_response(err_code, err_msg, status)
+    return jsonify(payload), status
+
+
+@lectures_bp.route("/lectures/<int:lecture_id>/heartbeat", methods=["POST"])
+@login_required
+@require_role("learner")
+def lecture_heartbeat(lecture_id):
+    data = request.get_json(silent=True)
+    if data is None:
+        elapsed_delta = 0
+    elif isinstance(data, dict):
+        elapsed_delta = data.get("elapsed_delta", 0)
+    else:
+        return error_response("BAD_REQUEST", "Body JSON phải là object", 400)
+
+    payload, err_code, err_msg, status = record_lecture_heartbeat(
+        lecture_id, g.current_user, elapsed_delta
     )
     if err_code:
         return error_response(err_code, err_msg, status)

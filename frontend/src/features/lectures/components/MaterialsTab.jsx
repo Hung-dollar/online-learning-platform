@@ -411,7 +411,8 @@ export function MaterialsTab({
   const [deleting, setDeleting] = useState(null);
   const [busyDelete, setBusyDelete] = useState(false);
 
-  const canAccess = isCourseTeacher || userRole === 'admin' || isEnrolled;
+  const canManage = isCourseTeacher || userRole === 'admin';
+  const canAccess = canManage || isEnrolled;
 
   const existingChapters = useMemo(() => {
     const names = new Set();
@@ -492,7 +493,7 @@ export function MaterialsTab({
           </p>
         </div>
 
-        {isCourseTeacher ? (
+        {canManage ? (
           <button
             type="button"
             onClick={() => setAddOpen(true)}
@@ -509,12 +510,12 @@ export function MaterialsTab({
           icon={FileText}
           title="Chưa có slide hoặc tài liệu nào"
           description={
-            isCourseTeacher
+            canManage
               ? 'Hãy tải lên slide PDF hoặc gắn liên kết tài liệu để học viên tiện theo dõi.'
               : 'Giảng viên chưa đăng tải tài liệu đính kèm cho khóa học này.'
           }
           action={
-            isCourseTeacher ? (
+            canManage ? (
               <button
                 type="button"
                 onClick={() => setAddOpen(true)}
@@ -588,7 +589,7 @@ export function MaterialsTab({
                             <Download className="h-3.5 w-3.5" /> Tải xuống
                           </a>
                         ) : null}
-                        {isCourseTeacher ? (
+                        {canManage ? (
                           <button
                             type="button"
                             onClick={() => setDeleting(item)}

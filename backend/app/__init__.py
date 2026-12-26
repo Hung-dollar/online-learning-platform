@@ -9,6 +9,7 @@ Cấu hình:
   - Blueprints: auth, admin, courses, lectures, quizzes, discussions, video calls
 """
 
+from datetime import timedelta
 import hmac
 import os
 
@@ -27,6 +28,16 @@ def create_app():
     app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL")
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
     app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
+    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=12)
+    app.config["MIN_LECTURE_STUDY_SECONDS"] = int(
+        os.getenv("MIN_LECTURE_STUDY_SECONDS", "300")
+    )
+    app.config["LOGIN_RATE_LIMIT_MAX"] = int(
+        os.getenv("LOGIN_RATE_LIMIT_MAX", "10")
+    )
+    app.config["LOGIN_RATE_LIMIT_WINDOW"] = int(
+        os.getenv("LOGIN_RATE_LIMIT_WINDOW", "60")
+    )
     app.config["UPLOAD_DIR"] = os.getenv(
         "UPLOAD_DIR",
         os.path.join(
@@ -63,7 +74,7 @@ def create_app():
         from app.courses.models import CourseTeacher  # noqa: F401
         from app.courses.models import Enrollment  # noqa: F401
         from app.courses.models import EnrollmentRequest  # noqa: F401
-        from app.lectures.models import CourseMaterial, Lecture, LectureCompletion  # noqa: F401
+        from app.lectures.models import CourseMaterial, Lecture, LectureCompletion, LectureStudy  # noqa: F401
         from app.quizzes.models import Quiz, QuizAttempt, QuizQuestion  # noqa: F401
         from app.discussions.discussion_models import Discussion, DiscussionReply  # noqa: F401
         from app.video_calls.video_session import VideoSession  # noqa: F401
@@ -143,7 +154,16 @@ def create_app():
     @tv3.url_value_preprocessor
     def require_session(endpoint, values):
         # Trả 401 trước khi kiểm tra CSRF, cho phép CORS preflight.
-        if request.method != "OPTIONS" and not session.get("user_id"):
+        if request.method == "OPTIONS":
+            return
+        user_id = session.get("user_id")
+        if not user_id:
+            abort(401)
+        from app.auth.models import User
+
+        user = db.session.get(User, user_id)
+        if not user or session.get("session_version", 1) != (user.session_version or 1):
+            session.clear()
             abort(401)
 
     for module in (topics, replies, video):

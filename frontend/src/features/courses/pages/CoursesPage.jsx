@@ -10,36 +10,55 @@ import { useToast } from '../../../shared/ui/toastContext';
 import { useAuth } from '../../auth/context/authContext';
 import { courseService } from '../services/courseService';
 
+const COURSES_PAGE_LIMIT = 12;
+
 export function CoursesPage() {
   const { user } = useAuth();
   const toast = useToast();
 
   const [courses, setCourses] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [filterMode, setFilterMode] = useState('all');
   const [enrollingId, setEnrollingId] = useState(null);
+
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setDebouncedQuery(searchTerm.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(id);
+  }, [searchTerm]);
 
   const loadCourses = useCallback(async () => {
     setError(null);
     try {
-      const res = await courseService.getCourses();
+      const res = await courseService.getCourses({
+        q: debouncedQuery,
+        page,
+        limit: COURSES_PAGE_LIMIT,
+      });
       setCourses(res.courses || []);
+      setPagination(res.pagination || null);
     } catch (err) {
       setError(err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [debouncedQuery, page]);
 
   useEffect(() => {
     let active = true;
     courseService
-      .getCourses()
+      .getCourses({ q: debouncedQuery, page, limit: COURSES_PAGE_LIMIT })
       .then((res) => {
         if (!active) return;
         setCourses(res.courses || []);
+        setPagination(res.pagination || null);
         setError(null);
       })
       .catch((err) => {
@@ -51,7 +70,7 @@ export function CoursesPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [debouncedQuery, page]);
 
   const handleEnroll = async (course) => {
     setEnrollingId(course.id);
@@ -156,7 +175,8 @@ export function CoursesPage() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+        <>
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {filteredCourses.map((course) => {
             const isTeaching =
               user?.role === 'teacher' &&
@@ -247,7 +267,34 @@ export function CoursesPage() {
               </div>
             );
           })}
-        </div>
+          </div>
+          {pagination && pagination.total_pages > 1 ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 text-sm text-slate-700">
+              <span>
+                Trang <strong>{pagination.page}</strong> / {pagination.total_pages} (tổng{' '}
+                {pagination.total} khóa học)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pagination.page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  ← Trang trước
+                </button>
+                <button
+                  type="button"
+                  disabled={pagination.page >= pagination.total_pages}
+                  onClick={() => setPage((p) => Math.min(pagination.total_pages, p + 1))}
+                  className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Trang sau →
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </>
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 """Lectures business logic & validation – Contract 1 & 3 (TV2)."""
 
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -16,10 +17,74 @@ from app.courses.services import (
     compute_course_progress,
     is_enrolled_learner,
 )
-from app.lectures.models import CourseMaterial, Lecture, LectureCompletion
+from app.lectures.models import (
+    CourseMaterial,
+    Lecture,
+    LectureCompletion,
+    LectureStudy,
+)
 
 ALLOWED_CONTENT_TYPES = frozenset({"video", "article"})
 LOCAL_MATERIAL_URL_RE = re.compile(r"^/api/uploads/materials/([a-f0-9]{32}\.pdf)$")
+LOCAL_IMAGE_URL_RE = re.compile(
+    r"/api/uploads/images/([a-f0-9]{32}\.(?:png|jpg|gif|webp))"
+)
+
+
+def extract_local_pdf_filename(file_url: str | None) -> str | None:
+    if not file_url:
+        return None
+    match = LOCAL_MATERIAL_URL_RE.match(file_url)
+    return match.group(1) if match else None
+
+
+def extract_local_image_filenames(text: str | None) -> set[str]:
+    if not text:
+        return set()
+    return set(LOCAL_IMAGE_URL_RE.findall(text))
+
+
+def cleanup_unreferenced_pdfs(filenames: set[str]) -> None:
+    if not filenames:
+        return
+    materials_dir = Path(current_app.config["UPLOAD_DIR"]) / "materials"
+    for fname in filenames:
+        file_url = f"/api/uploads/materials/{fname}"
+        still_used = (
+            CourseMaterial.query.filter_by(file_url=file_url).first() is not None
+        )
+        if not still_used:
+            target = materials_dir / fname
+            try:
+                if target.exists():
+                    target.unlink()
+            except OSError:
+                pass
+
+
+def cleanup_unreferenced_images(filenames: set[str]) -> None:
+    if not filenames:
+        return
+    upload_dir = Path(current_app.config["UPLOAD_DIR"])
+    for fname in filenames:
+        image_url = f"/api/uploads/images/{fname}"
+        still_used = (
+            Lecture.query.filter(Lecture.body.contains(image_url)).first()
+            is not None
+        )
+        if not still_used:
+            target = upload_dir / fname
+            try:
+                if target.exists():
+                    target.unlink()
+            except OSError:
+                pass
+
+
+def _ensure_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 def _validate_http_url(url: str) -> bool:
@@ -379,6 +444,7 @@ def update_lecture(lecture_id: int, data: dict, user):
             return None, "BAD_REQUEST", err, 400
         reorder = True
 
+    old_images = extract_local_image_filenames(lecture.body)
     lecture.title = title
     lecture.chapter = chapter
     lecture.content_type = content_type
@@ -392,6 +458,10 @@ def update_lecture(lecture_id: int, data: dict, user):
             desired_chapter_pos=parsed_chapter_order,
         )
     db.session.commit()
+
+    removed_images = old_images - extract_local_image_filenames(lecture.body)
+    if removed_images:
+        cleanup_unreferenced_images(removed_images)
 
     return lecture.to_dict(include_content=True), None, None, 200
 
@@ -411,15 +481,81 @@ def delete_lecture(lecture_id: int, user):
         )
 
     course_id = lecture.course_id
+    old_images = extract_local_image_filenames(lecture.body)
     db.session.delete(lecture)
     db.session.flush()
     _apply_lecture_order(course_id, None, None)
     db.session.commit()
+    if old_images:
+        cleanup_unreferenced_images(old_images)
     return {"message": "Đã xóa bài giảng"}, None, None, 200
 
 
+def record_lecture_heartbeat(lecture_id: int, user, elapsed_delta=0):
+    """Ghi nhận tiến độ thời gian học thực tế của học viên phía server."""
+    lecture = db.session.get(Lecture, lecture_id)
+    if not lecture:
+        return None, "NOT_FOUND", "Không tìm thấy bài giảng", 404
+
+    if not is_enrolled_learner(user, lecture.course_id):
+        return (
+            None,
+            "FORBIDDEN",
+            "Bạn cần ghi danh khóa học để học bài giảng này",
+            403,
+        )
+
+    if isinstance(elapsed_delta, bool) or not isinstance(elapsed_delta, int):
+        return None, "BAD_REQUEST", "elapsed_delta phải là số nguyên", 400
+
+    min_seconds = max(0, int(current_app.config.get("MIN_LECTURE_STUDY_SECONDS", 300)))
+    safe_delta = max(0, elapsed_delta)
+    now = datetime.now(timezone.utc)
+
+    study = db.session.get(LectureStudy, (user.id, lecture_id))
+    if study is None:
+        study = LectureStudy(
+            user_id=user.id,
+            lecture_id=lecture_id,
+            started_at=now,
+            updated_at=now,
+            accumulated_seconds=0,
+        )
+        db.session.add(study)
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            study = db.session.get(LectureStudy, (user.id, lecture_id))
+    else:
+        wall_delta = max(0, int((now - _ensure_utc(study.updated_at)).total_seconds()))
+        allowed_increment = min(safe_delta, wall_delta + 5)
+        if allowed_increment > 0:
+            cap = max(min_seconds, 3600)
+            study.accumulated_seconds = min(
+                cap, (study.accumulated_seconds or 0) + allowed_increment
+            )
+            study.updated_at = now
+            db.session.commit()
+        elif safe_delta == 0:
+            # Không ghi đè updated_at nếu chỉ đọc trạng thái
+            pass
+
+    elapsed = int(study.accumulated_seconds or 0) if study else 0
+    return (
+        {
+            "lecture_id": lecture_id,
+            "elapsed_seconds": elapsed,
+            "required_seconds": min_seconds,
+        },
+        None,
+        None,
+        200,
+    )
+
+
 def set_lecture_completion(lecture_id: int, user, completed: bool):
-    """Đánh dấu hoặc bỏ đánh dấu hoàn thành bài giảng (idempotent cho Learner)."""
+    """Đánh dấu hoặc bỏ đánh dấu hoàn thành bài giảng (có kiểm tra thời gian học phía server)."""
     lecture = db.session.get(Lecture, lecture_id)
     if not lecture:
         return None, "NOT_FOUND", "Không tìm thấy bài giảng", 404
@@ -435,6 +571,37 @@ def set_lecture_completion(lecture_id: int, user, completed: bool):
     existing = db.session.get(LectureCompletion, (user.id, lecture_id))
     if completed:
         if not existing:
+            min_seconds = max(
+                0, int(current_app.config.get("MIN_LECTURE_STUDY_SECONDS", 300))
+            )
+            if min_seconds > 0:
+                now = datetime.now(timezone.utc)
+                study = db.session.get(LectureStudy, (user.id, lecture_id))
+                if study is None:
+                    remaining = min_seconds
+                    return (
+                        None,
+                        "STUDY_TIME_INSUFFICIENT",
+                        f"Bạn cần học bài giảng tối thiểu {max(1, min_seconds // 60)} phút trước khi hoàn thành (còn khoảng {remaining} giây).",
+                        409,
+                    )
+                wall_elapsed = max(
+                    0, int((now - _ensure_utc(study.started_at)).total_seconds())
+                )
+                accumulated = int(study.accumulated_seconds or 0)
+                required_acc = max(1, min_seconds - 15)
+                if wall_elapsed < min_seconds or accumulated < required_acc:
+                    remaining = max(
+                        min_seconds - wall_elapsed,
+                        required_acc - accumulated,
+                        1,
+                    )
+                    return (
+                        None,
+                        "STUDY_TIME_INSUFFICIENT",
+                        f"Bạn chưa học đủ thời gian tối thiểu {max(1, min_seconds // 60)} phút cho bài giảng này (còn khoảng {remaining} giây).",
+                        409,
+                    )
             db.session.add(
                 LectureCompletion(user_id=user.id, lecture_id=lecture_id)
             )
@@ -554,17 +721,8 @@ def delete_course_material(material_id: int, user):
     db.session.delete(material)
     db.session.commit()
 
-    match = LOCAL_MATERIAL_URL_RE.match(file_url or "")
-    if match:
-        still_used = (
-            CourseMaterial.query.filter_by(file_url=file_url).first() is not None
-        )
-        if not still_used:
-            target = Path(current_app.config["UPLOAD_DIR"]) / "materials" / match.group(1)
-            try:
-                if target.exists():
-                    target.unlink()
-            except OSError:
-                pass
+    fname = extract_local_pdf_filename(file_url)
+    if fname:
+        cleanup_unreferenced_pdfs({fname})
 
     return {"message": "Đã xóa tài liệu"}, None, None, 200

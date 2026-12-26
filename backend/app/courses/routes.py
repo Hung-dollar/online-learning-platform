@@ -101,7 +101,7 @@ def kick_student(course_id, student_id):
 
 @courses_bp.post("/<int:course_id>/enrollment-requests/<int:student_id>/<decision>")
 @login_required
-@require_role("teacher")
+@require_role("teacher", "admin")
 def review_request(course_id, student_id, decision):
     return review_enrollment(course_id, student_id, decision, g.current_user)
 

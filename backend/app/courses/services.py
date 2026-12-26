@@ -444,6 +444,11 @@ def get_course_detail(course_id: int, user):
             db.session.query(
                 QuizAttempt.quiz_id, func.count(QuizAttempt.id)
             )
+            .join(
+                Enrollment,
+                (Enrollment.course_id == course_id)
+                & (Enrollment.user_id == QuizAttempt.user_id),
+            )
             .filter(
                 QuizAttempt.quiz_id.in_(quiz_ids),
                 QuizAttempt.status == "submitted",
@@ -455,23 +460,34 @@ def get_course_detail(course_id: int, user):
         else {}
     )
     completed_quiz_ids: set[int] = set()
+    my_attempts_by_quiz: dict[int, list[dict]] = defaultdict(list)
     if enrolled and quiz_ids:
-        completed_quiz_ids = {
-            row[0]
-            for row in db.session.query(func.distinct(QuizAttempt.quiz_id))
-            .filter(
+        my_attempt_rows = (
+            QuizAttempt.query.filter(
                 QuizAttempt.user_id == user.id,
                 QuizAttempt.status == "submitted",
                 QuizAttempt.quiz_id.in_(quiz_ids),
             )
+            .order_by(QuizAttempt.submitted_at.desc(), QuizAttempt.id.desc())
             .all()
-        }
+        )
+        for att in my_attempt_rows:
+            completed_quiz_ids.add(att.quiz_id)
+            my_attempts_by_quiz[att.quiz_id].append(
+                {
+                    "attempt_id": att.id,
+                    "score": att.score,
+                    "max_score": att.max_score,
+                    "submitted_at": format_iso_utc(att.submitted_at),
+                }
+            )
 
     serialized_quizzes = [
         {
             **q.to_summary_dict(question_count=question_counts.get(q.id, 0)),
             "attempt_count": int(attempt_counts.get(q.id, 0)),
             "is_completed": (q.id in completed_quiz_ids) if enrolled else False,
+            **({"my_attempts": my_attempts_by_quiz.get(q.id, [])} if enrolled else {}),
         }
         for q in quizzes
     ]
@@ -520,7 +536,7 @@ def get_course_detail(course_id: int, user):
         "quizzes": serialized_quizzes,
         "materials": serialized_materials,
     }
-    if is_teacher:
+    if can_manage:
         pending = (
             db.session.query(User.id, User.full_name, User.email)
             .join(EnrollmentRequest, EnrollmentRequest.user_id == User.id)
@@ -528,7 +544,6 @@ def get_course_detail(course_id: int, user):
             .order_by(User.id)
         )
         payload["pending_students"] = [dict(row._mapping) for row in pending]
-    if can_manage:
         payload["students"] = _build_course_students(
             course_id, len(lectures), len(quizzes)
         )
@@ -567,7 +582,7 @@ def enroll_learner_in_course(course_id: int, user):
 
 
 def review_enrollment(course_id, student_id, decision, user):
-    if not is_course_teacher(user, course_id):
+    if not can_manage_course(user, course_id):
         return error_response("FORBIDDEN", "Bạn không phụ trách khóa học này", 403)
     if decision not in ("approve", "reject"):
         return error_response("VALIDATION_ERROR", "Lựa chọn không hợp lệ", 400)
@@ -608,6 +623,20 @@ def leave_or_cancel_enrollment(course_id: int, user):
             404,
         )
 
+    if removed_enr:
+        quiz_ids = [
+            q_id
+            for (q_id,) in db.session.query(Quiz.id)
+            .filter_by(course_id=course_id)
+            .all()
+        ]
+        if quiz_ids:
+            QuizAttempt.query.filter(
+                QuizAttempt.quiz_id.in_(quiz_ids),
+                QuizAttempt.user_id == user.id,
+                QuizAttempt.status == "in_progress",
+            ).delete(synchronize_session=False)
+
     db.session.commit()
     msg = (
         "Đã rời khỏi khóa học"
@@ -636,6 +665,19 @@ def remove_student_from_course(course_id: int, student_id: int, user):
     if not removed:
         db.session.rollback()
         return None, "NOT_FOUND", "Học viên không nằm trong lớp học này", 404
+
+    quiz_ids = [
+        q_id
+        for (q_id,) in db.session.query(Quiz.id)
+        .filter_by(course_id=course_id)
+        .all()
+    ]
+    if quiz_ids:
+        QuizAttempt.query.filter(
+            QuizAttempt.quiz_id.in_(quiz_ids),
+            QuizAttempt.user_id == student_id,
+            QuizAttempt.status == "in_progress",
+        ).delete(synchronize_session=False)
 
     db.session.commit()
     return (
@@ -712,6 +754,12 @@ def get_user_dashboard(user) -> dict:
         )
         total_attempts, avg_pct = (
             db.session.query(func.count(QuizAttempt.id), avg_expr)
+            .join(Quiz, Quiz.id == QuizAttempt.quiz_id)
+            .join(
+                Enrollment,
+                (Enrollment.course_id == Quiz.course_id)
+                & (Enrollment.user_id == user.id),
+            )
             .filter(
                 QuizAttempt.user_id == user.id,
                 QuizAttempt.status == "submitted",
@@ -722,6 +770,11 @@ def get_user_dashboard(user) -> dict:
             db.session.query(QuizAttempt, Quiz.title, Quiz.course_id, Course.title)
             .join(Quiz, Quiz.id == QuizAttempt.quiz_id)
             .join(Course, Course.id == Quiz.course_id)
+            .join(
+                Enrollment,
+                (Enrollment.course_id == Quiz.course_id)
+                & (Enrollment.user_id == user.id),
+            )
             .filter(
                 QuizAttempt.user_id == user.id,
                 QuizAttempt.status == "submitted",

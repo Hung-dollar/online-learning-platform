@@ -3,20 +3,25 @@ import httpClient from '../../../shared/api/httpClient';
 import { USE_MOCK_AUTH } from '../../../shared/config/env';
 
 export const adminService = {
-  async listUsers() {
+  async listUsers({ q = '', page = null, limit = null } = {}) {
     if (USE_MOCK_AUTH) {
       return mockApi.listUsers();
     }
     try {
-      const { data } = await httpClient.get('/admin/users');
+      const params = {};
+      if (q && q.trim()) params.q = q.trim();
+      if (page !== null && page !== undefined) params.page = page;
+      if (limit !== null && limit !== undefined) params.limit = limit;
+      const { data } = await httpClient.get('/admin/users', { params });
       return {
         users: data.users || [],
+        pagination: data.pagination || null,
         unsupported: false,
       };
     } catch (error) {
       // Backend TV1 hiện chưa cài GET /api/admin/users -> fallback gracefully
       if (error?.status === 404 || error?.status === 405) {
-        return { users: [], unsupported: true };
+        return { users: [], pagination: null, unsupported: true };
       }
       throw error;
     }
@@ -52,11 +57,18 @@ export const adminService = {
     return data;
   },
 
-  async getAuditLogs() {
+  async getAuditLogs({ q = '', page = null, limit = null } = {}) {
     if (USE_MOCK_AUTH) {
       return mockApi.getAuditLogs();
     }
-    const { data } = await httpClient.get('/admin/logs');
-    return { logs: data.logs || [] };
+    const params = {};
+    if (q && q.trim()) params.q = q.trim();
+    if (page !== null && page !== undefined) params.page = page;
+    if (limit !== null && limit !== undefined) params.limit = limit;
+    const { data } = await httpClient.get('/admin/logs', { params });
+    return {
+      logs: data.logs || [],
+      pagination: data.pagination || null,
+    };
   },
 };

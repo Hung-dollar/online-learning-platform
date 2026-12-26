@@ -33,21 +33,29 @@ export function QuizzesTab({
   onEnrollRequest,
 }) {
   const toast = useToast();
-  const [nowMs] = useState(() => Date.now());
+  const canManage = isCourseTeacher || userRole === 'admin';
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, []);
   const [builderOpen, setBuilderOpen] = useState(false);
   const [editingQuiz, setEditingQuiz] = useState(null);
   const [editingLocked, setEditingLocked] = useState(false);
   const [loadingEditId, setLoadingEditId] = useState(null);
   const [deletingQuiz, setDeletingQuiz] = useState(null);
   const [deleting, setDeleting] = useState(false);
-  const [attemptsByQuiz, setAttemptsByQuiz] = useState({});
+  const [fallbackAttemptsByQuiz, setFallbackAttemptsByQuiz] = useState({});
   const [pickerQuiz, setPickerQuiz] = useState(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [loadingReview, setLoadingReview] = useState(false);
   const [reviewData, setReviewData] = useState(null);
 
-  const canAccess = isCourseTeacher || userRole === 'admin' || isEnrolled;
-  const quizKey = quizzes.map((q) => q.id).join(',');
+  const canAccess = canManage || isEnrolled;
+  const missingAttemptsKey = quizzes
+    .filter((q) => !Array.isArray(q.my_attempts))
+    .map((q) => q.id)
+    .join(',');
 
   const existingChapters = useMemo(() => {
     const names = new Set();
@@ -63,9 +71,9 @@ export function QuizzesTab({
   }, [lectures, quizzes]);
 
   useEffect(() => {
-    if (userRole !== 'learner' || !isEnrolled || !quizKey) return undefined;
+    if (userRole !== 'learner' || !isEnrolled || !missingAttemptsKey) return undefined;
     let active = true;
-    const ids = quizKey.split(',').map(Number);
+    const ids = missingAttemptsKey.split(',').map(Number);
     Promise.all(
       ids.map((id) =>
         quizService
@@ -74,12 +82,12 @@ export function QuizzesTab({
           .catch(() => [id, []]),
       ),
     ).then((entries) => {
-      if (active) setAttemptsByQuiz(Object.fromEntries(entries));
+      if (active) setFallbackAttemptsByQuiz(Object.fromEntries(entries));
     });
     return () => {
       active = false;
     };
-  }, [userRole, isEnrolled, quizKey]);
+  }, [userRole, isEnrolled, missingAttemptsKey]);
 
   const openAttemptReview = async (targetQuizId, attemptId) => {
     setPickerQuiz(null);
@@ -187,13 +195,13 @@ export function QuizzesTab({
             Bài kiểm tra trắc nghiệm ({quizzes.length})
           </h3>
           <p className="text-xs text-slate-600">
-            {isCourseTeacher
-              ? 'Tạo mới đề thi và quản lý các bài kiểm tra thuộc khóa học bạn phụ trách'
+            {canManage
+              ? 'Tạo mới đề thi và quản lý các bài kiểm tra thuộc khóa học'
               : 'Làm bài tính giờ và xem kết quả chấm điểm tự động ngay sau khi nộp'}
           </p>
         </div>
 
-        {isCourseTeacher ? (
+        {canManage ? (
           <button
             type="button"
             onClick={() => {
@@ -214,12 +222,12 @@ export function QuizzesTab({
           icon={ClipboardCheck}
           title="Chưa có bài kiểm tra nào"
           description={
-            isCourseTeacher
+            canManage
               ? 'Tạo đề kiểm tra trắc nghiệm đầu tiên để đánh giá kiến thức học viên.'
               : 'Giảng viên chưa mở bài kiểm tra nào trong khóa học này.'
           }
           action={
-            isCourseTeacher ? (
+            canManage ? (
               <button
                 type="button"
                 onClick={() => {
@@ -239,7 +247,12 @@ export function QuizzesTab({
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {quizzes.map((quiz) => {
             const count = quiz.question_count ?? quiz.questions?.length;
-            const attempts = userRole === 'learner' ? attemptsByQuiz[quiz.id] || [] : [];
+            const attempts =
+              userRole === 'learner'
+                ? Array.isArray(quiz.my_attempts)
+                  ? quiz.my_attempts
+                  : fallbackAttemptsByQuiz[quiz.id] || []
+                : [];
             const hasAttempts = attempts.length > 0;
             const isOverdue = Boolean(
               quiz.due_at && new Date(quiz.due_at).getTime() < nowMs,
@@ -258,7 +271,7 @@ export function QuizzesTab({
                     </div>
                     <div className="flex items-center gap-1">
                       <span className="font-mono text-xs text-slate-600">QUIZ #{quiz.id}</span>
-                      {isCourseTeacher ? (
+                      {canManage ? (
                         <>
                           <button
                             type="button"
@@ -296,7 +309,7 @@ export function QuizzesTab({
                         {count} câu hỏi
                       </span>
                     ) : null}
-                    {isCourseTeacher && quiz.attempt_count !== undefined ? (
+                    {canManage && quiz.attempt_count !== undefined ? (
                       <span className="text-slate-500">{quiz.attempt_count} lượt nộp</span>
                     ) : null}
                   </div>
@@ -348,7 +361,7 @@ export function QuizzesTab({
                         hasAttempts ? 'flex-1' : 'w-full'
                       }`}
                     >
-                      {isCourseTeacher
+                      {canManage
                         ? 'Xem đề & Kết quả'
                         : hasAttempts
                           ? 'Làm lại bài'

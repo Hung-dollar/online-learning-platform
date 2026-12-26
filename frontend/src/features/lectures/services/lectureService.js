@@ -35,6 +35,13 @@ export const lectureService = {
     return data;
   },
 
+  async heartbeatLecture(lectureId, elapsedDelta = 0) {
+    const { data } = await httpClient.post(`/lectures/${lectureId}/heartbeat`, {
+      elapsed_delta: elapsedDelta,
+    });
+    return data;
+  },
+
   async completeLecture(lectureId) {
     const { data } = await httpClient.post(`/lectures/${lectureId}/complete`, {});
     return data;

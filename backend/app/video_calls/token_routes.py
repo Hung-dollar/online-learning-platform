@@ -18,7 +18,7 @@ def join_room(course_id):
         abort(400, description="Body phải là đối tượng JSON rỗng.")
 
     # Serialize concurrent starts even when no video_sessions row exists yet.
-    if g.current_user.role == "teacher":
+    if g.current_user.role in ("teacher", "admin"):
         courses = db.metadata.tables["courses"]
         db.session.scalar(db.select(courses.c.id).filter_by(id=course_id).with_for_update())
 

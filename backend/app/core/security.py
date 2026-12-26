@@ -73,6 +73,21 @@ def login_required(f):
                 401,
             )
 
+        if session.get("session_version", 1) != (user.session_version or 1):
+            session.clear()
+            return (
+                jsonify(
+                    {
+                        "error": {
+                            "code": "UNAUTHORIZED",
+                            "message": "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại",
+                            "details": {},
+                        }
+                    }
+                ),
+                401,
+            )
+
         g.current_user = user
         return f(*args, **kwargs)
 

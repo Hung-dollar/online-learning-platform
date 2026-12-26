@@ -1,6 +1,6 @@
 """Admin business logic – T1.5 (TV1).
 
-Tạo khóa học, nâng quyền user, ghi audit log theo Contract 2.
+Tạo/sửa/xóa khóa học, nâng quyền user (kèm dọn dữ liệu mồ côi), ghi audit log.
 """
 
 import math
@@ -10,7 +10,9 @@ from sqlalchemy import or_
 from app.admin.models import AuditLog
 from app.auth.models import User
 from app.core.database import db
-from app.courses.models import Course, CourseTeacher
+from app.courses.models import Course, CourseTeacher, Enrollment, EnrollmentRequest
+from app.lectures.models import CourseMaterial, Lecture
+from app.quizzes.models import QuizAttempt
 
 
 def _normalize_teacher_ids(teacher_ids) -> list[int]:
@@ -23,43 +25,61 @@ def _normalize_teacher_ids(teacher_ids) -> list[int]:
             continue
         if isinstance(raw_id, int):
             cleaned.append(raw_id)
-        elif isinstance(raw_id, str) and raw_id.strip().isascii() and raw_id.strip().isdigit():
+        elif (
+            isinstance(raw_id, str)
+            and raw_id.strip().isascii()
+            and raw_id.strip().isdigit()
+        ):
             cleaned.append(int(raw_id.strip()))
     return list(dict.fromkeys(cleaned))
 
 
-def create_course(title: str, description: str, teacher_ids: list, admin_user):
-    """Tạo khóa học mới và gán danh sách Teacher (tự khử trùng teacher_ids).
+def create_course(title, description, teacher_ids, admin_user):
+    """Tạo khóa học mới và gán danh sách Teacher (có validate kiểu & độ dài)."""
+    if not isinstance(title, str) or not title.strip():
+        return None, "Tiêu đề khóa học là bắt buộc"
+    clean_title = title.strip()
+    if len(clean_title) > 255:
+        return None, "Tiêu đề khóa học không được vượt quá 255 ký tự"
 
-    Returns:
-        Course đã tạo (đã commit).
-    """
+    if description is None:
+        clean_desc = ""
+    elif isinstance(description, str):
+        clean_desc = description.strip()
+    else:
+        return None, "Mô tả khóa học phải là chuỗi văn bản"
+
+    if teacher_ids is None:
+        raw_teachers = []
+    elif isinstance(teacher_ids, list):
+        raw_teachers = teacher_ids
+    else:
+        return None, "teacher_ids phải là danh sách số nguyên"
+
     course = Course(
-        title=title.strip(),
-        description=(description or "").strip(),
+        title=clean_title,
+        description=clean_desc,
         created_by=admin_user.id,
     )
     db.session.add(course)
     db.session.flush()  # lấy course.id
 
-    # Gán teachers – chỉ gán user có role == 'teacher', tránh trùng PK
-    for tid in _normalize_teacher_ids(teacher_ids):
+    for tid in _normalize_teacher_ids(raw_teachers):
         teacher = db.session.get(User, tid)
         if teacher and teacher.role == "teacher":
-            ct = CourseTeacher(course_id=course.id, user_id=tid)
-            db.session.add(ct)
+            db.session.add(CourseTeacher(course_id=course.id, user_id=tid))
 
-    # Ghi audit log
-    log = AuditLog(
-        actor_id=admin_user.id,
-        action="CREATE_COURSE",
-        target_type="course",
-        target_id=course.id,
+    db.session.add(
+        AuditLog(
+            actor_id=admin_user.id,
+            action="CREATE_COURSE",
+            target_type="course",
+            target_id=course.id,
+        )
     )
-    db.session.add(log)
     db.session.commit()
 
-    return course
+    return course, None
 
 
 def update_course(
@@ -110,10 +130,33 @@ def update_course(
 
 
 def delete_course(course_id: int, admin_user):
-    """Xóa khóa học và ghi audit log."""
+    """Xóa khóa học, ghi audit log và dọn sạch file PDF / ảnh mồ côi trên đĩa."""
     course = db.session.get(Course, course_id)
     if not course:
         return False, "Không tìm thấy khóa học", 404
+
+    from app.lectures.services import (
+        cleanup_unreferenced_images,
+        cleanup_unreferenced_pdfs,
+        extract_local_image_filenames,
+        extract_local_pdf_filename,
+    )
+
+    material_files: set[str] = set()
+    for (file_url,) in (
+        db.session.query(CourseMaterial.file_url)
+        .filter_by(course_id=course_id)
+        .all()
+    ):
+        fname = extract_local_pdf_filename(file_url)
+        if fname:
+            material_files.add(fname)
+
+    image_files: set[str] = set()
+    for (body,) in (
+        db.session.query(Lecture.body).filter_by(course_id=course_id).all()
+    ):
+        image_files.update(extract_local_image_filenames(body))
 
     db.session.delete(course)
     db.session.add(
@@ -125,37 +168,67 @@ def delete_course(course_id: int, admin_user):
         )
     )
     db.session.commit()
+
+    cleanup_unreferenced_pdfs(material_files)
+    cleanup_unreferenced_images(image_files)
     return True, None, 200
 
 
-def update_user_role(user_id: int, new_role: str, admin_user):
-    """Thay đổi role của user (chỉ 'teacher' hoặc 'learner').
-
-    Returns:
-        (User, None) nếu thành công.
-        (None, str)  nếu lỗi.
-    """
+def update_user_role(user_id: int, new_role, admin_user):
+    """Thay đổi role của user (chỉ 'teacher' hoặc 'learner'), chặn hạ quyền Admin."""
     user = db.session.get(User, user_id)
     if not user:
-        return None, "Không tìm thấy người dùng"
+        return None, "NOT_FOUND", "Không tìm thấy người dùng", 404
 
-    if new_role not in ("teacher", "learner"):
-        return None, "Role không hợp lệ. Chỉ chấp nhận 'teacher' hoặc 'learner'"
+    if not isinstance(new_role, str) or new_role not in ("teacher", "learner"):
+        return (
+            None,
+            "BAD_REQUEST",
+            "Role không hợp lệ. Chỉ chấp nhận 'teacher' hoặc 'learner'",
+            400,
+        )
+
+    if user.id == admin_user.id or user.role == "admin":
+        return (
+            None,
+            "FORBIDDEN",
+            "Không thể thay đổi hoặc hạ quyền của tài khoản Quản trị viên",
+            403,
+        )
 
     old_role = user.role
+    if old_role == new_role:
+        return user, None, None, 200
+
+    # Dọn dữ liệu phân công/ghi danh mồ côi khi chuyển đổi vai trò
+    if old_role == "teacher" and new_role == "learner":
+        CourseTeacher.query.filter_by(user_id=user.id).delete(
+            synchronize_session=False
+        )
+    elif old_role == "learner" and new_role == "teacher":
+        Enrollment.query.filter_by(user_id=user.id).delete(
+            synchronize_session=False
+        )
+        EnrollmentRequest.query.filter_by(user_id=user.id).delete(
+            synchronize_session=False
+        )
+        QuizAttempt.query.filter_by(
+            user_id=user.id, status="in_progress"
+        ).delete(synchronize_session=False)
+
     user.role = new_role
 
-    # Ghi audit log
-    log = AuditLog(
-        actor_id=admin_user.id,
-        action=f"CHANGE_ROLE:{old_role}->{new_role}",
-        target_type="user",
-        target_id=user.id,
+    db.session.add(
+        AuditLog(
+            actor_id=admin_user.id,
+            action=f"CHANGE_ROLE:{old_role}->{new_role}",
+            target_type="user",
+            target_id=user.id,
+        )
     )
-    db.session.add(log)
     db.session.commit()
 
-    return user, None
+    return user, None, None, 200
 
 
 def get_users(q: str | None = None, page: int | None = None, limit: int | None = None):

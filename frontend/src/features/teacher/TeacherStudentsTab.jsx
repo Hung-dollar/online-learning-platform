@@ -39,7 +39,11 @@ function StatCard({ icon: Icon, label, value }) {
 }
 
 function escapeCsvCell(value) {
-  const str = String(value ?? '');
+  let str = String(value ?? '');
+  // Trung hòa ký tự kích hoạt công thức Excel/Sheets (CSV Formula Injection)
+  if (/^[=+\-@\t\r]/.test(str) && !/^-\d+(\.\d+)?$/.test(str)) {
+    str = `'${str}`;
+  }
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

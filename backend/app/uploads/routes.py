@@ -4,10 +4,11 @@ import re
 import uuid
 from pathlib import Path
 
-from flask import Blueprint, abort, current_app, jsonify, request, send_from_directory
+from flask import Blueprint, abort, current_app, g, jsonify, request, send_from_directory
 
 from app.core.security import login_required, require_role
-from app.courses.services import error_response
+from app.courses.services import can_access_course_content, error_response
+from app.lectures.models import CourseMaterial, Lecture
 
 uploads_bp = Blueprint("uploads", __name__)
 
@@ -82,10 +83,25 @@ def serve_image(filename):
     if not SAFE_FILENAME_RE.match(filename):
         abort(404)
 
+    image_url = f"/api/uploads/images/{filename}"
+    lectures = Lecture.query.filter(Lecture.body.contains(image_url)).all()
+    if lectures:
+        if not any(
+            can_access_course_content(g.current_user, lec.course_id)
+            for lec in lectures
+        ):
+            return error_response(
+                "FORBIDDEN", "Bạn không có quyền truy cập hình ảnh này", 403
+            )
+    elif g.current_user.role not in ("teacher", "admin"):
+        return error_response(
+            "FORBIDDEN", "Bạn không có quyền truy cập hình ảnh này", 403
+        )
+
     upload_dir = _get_upload_dir()
     response = send_from_directory(upload_dir, filename)
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Cache-Control"] = "public, max-age=86400"
+    response.headers["Cache-Control"] = "private, max-age=3600"
     return response
 
 
@@ -135,6 +151,21 @@ def serve_material_pdf(filename):
     if not SAFE_PDF_FILENAME_RE.match(filename):
         abort(404)
 
+    file_url = f"/api/uploads/materials/{filename}"
+    materials = CourseMaterial.query.filter_by(file_url=file_url).all()
+    if materials:
+        if not any(
+            can_access_course_content(g.current_user, m.course_id)
+            for m in materials
+        ):
+            return error_response(
+                "FORBIDDEN", "Bạn cần ghi danh khóa học để tải tài liệu này", 403
+            )
+    elif g.current_user.role not in ("teacher", "admin"):
+        return error_response(
+            "FORBIDDEN", "Bạn không có quyền truy cập tài liệu này", 403
+        )
+
     materials_dir = _get_materials_dir()
     as_attachment = request.args.get("download") == "1"
     response = send_from_directory(
@@ -144,5 +175,5 @@ def serve_material_pdf(filename):
         as_attachment=as_attachment,
     )
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Cache-Control"] = "public, max-age=86400"
+    response.headers["Cache-Control"] = "private, max-age=3600"
     return response

@@ -25,7 +25,7 @@ def upgrade():
             "completed_at",
             sa.DateTime(),
             nullable=False,
-            server_default=sa.text("now()"),
+            server_default=sa.func.now(),
         ),
         sa.ForeignKeyConstraint(
             ["user_id"], ["users.id"], ondelete="CASCADE"

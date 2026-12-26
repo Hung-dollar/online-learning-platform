@@ -2,9 +2,11 @@ import {
   ArrowLeft,
   Award,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   Eye,
   History,
+  Play,
   RotateCcw,
   Send,
 } from 'lucide-react';
@@ -34,6 +36,7 @@ export function QuizTakePage() {
   const { courseId, quizId } = useParams();
   const { user } = useAuth();
   const userRole = user?.role;
+  const isTeacherOrAdmin = userRole === 'teacher' || userRole === 'admin';
   const toast = useToast();
 
   const [quiz, setQuiz] = useState(null);
@@ -41,6 +44,7 @@ export function QuizTakePage() {
   const [answers, setAnswers] = useState({});
   const [remainingSeconds, setRemainingSeconds] = useState(null);
   const [attemptId, setAttemptId] = useState(null);
+  const [starting, setStarting] = useState(false);
   const [quizClosedMsg, setQuizClosedMsg] = useState(null);
   const [latestResult, setLatestResult] = useState(null);
   const [reviewData, setReviewData] = useState(null);
@@ -58,14 +62,16 @@ export function QuizTakePage() {
     (loadedQuiz, loadedResults, serverAttempt = null) => {
       setQuiz(loadedQuiz);
       let restoredAnswers = {};
-      try {
-        const rawDraft = sessionStorage.getItem(draftKey);
-        if (rawDraft) {
-          const parsed = JSON.parse(rawDraft);
-          if (parsed.answers) restoredAnswers = parsed.answers;
+      if (serverAttempt) {
+        try {
+          const rawDraft = sessionStorage.getItem(draftKey);
+          if (rawDraft) {
+            const parsed = JSON.parse(rawDraft);
+            if (parsed.answers) restoredAnswers = parsed.answers;
+          }
+        } catch {
+          // Bỏ qua lỗi storage nếu bị chặn
         }
-      } catch {
-        // Bỏ qua lỗi storage nếu bị chặn
       }
 
       setAnswers(restoredAnswers);
@@ -74,7 +80,7 @@ export function QuizTakePage() {
         setRemainingSeconds(Math.max(0, Number(serverAttempt.remaining_seconds) || 0));
       } else {
         setAttemptId(null);
-        setRemainingSeconds((Number(loadedQuiz.duration_minutes) || 10) * 60);
+        setRemainingSeconds(null);
       }
       autoSubmittedRef.current = false;
       setResultsHistory(loadedResults || []);
@@ -102,29 +108,23 @@ export function QuizTakePage() {
     setError(null);
     try {
       const quizRes = await quizService.getQuiz(quizId);
+      const loadedQuiz = quizRes.quiz;
       let results = [];
-      if (userRole === 'teacher' || userRole === 'admin') {
-        try {
-          const resData = await quizService.getQuizResults(quizId);
-          results = resData.results || [];
-        } catch {
-          results = [];
-        }
+      try {
+        const resData = await quizService.getQuizResults(quizId);
+        results = resData.results || [];
+      } catch {
+        results = [];
       }
-      let serverAttempt = null;
-      let closedReason = null;
-      if (userRole === 'learner') {
-        try {
-          serverAttempt = await quizService.startQuizAttempt(quizId);
-        } catch (startErr) {
-          serverAttempt = null;
-          if (startErr?.code === 'QUIZ_CLOSED') {
-            closedReason = startErr.message || 'Bài kiểm tra này đã quá hạn nộp';
-          }
-        }
-      }
-      setQuizClosedMsg(closedReason);
-      applyQuizData(quizRes.quiz, results, serverAttempt);
+
+      const activeAttempt = userRole === 'learner' ? loadedQuiz?.active_attempt || null : null;
+      const isOverdue =
+        userRole === 'learner' &&
+        Boolean(loadedQuiz?.due_at && new Date(loadedQuiz.due_at).getTime() < Date.now());
+      setQuizClosedMsg(
+        isOverdue && !activeAttempt ? 'Bài kiểm tra này đã quá hạn nộp' : null,
+      );
+      applyQuizData(loadedQuiz, results, activeAttempt);
     } catch (err) {
       setError(err);
     } finally {
@@ -137,31 +137,24 @@ export function QuizTakePage() {
     (async () => {
       try {
         const quizRes = await quizService.getQuiz(quizId);
+        const loadedQuiz = quizRes.quiz;
         let results = [];
-        if (userRole === 'teacher' || userRole === 'admin') {
-          try {
-            const resData = await quizService.getQuizResults(quizId);
-            results = resData.results || [];
-          } catch {
-            results = [];
-          }
+        try {
+          const resData = await quizService.getQuizResults(quizId);
+          results = resData.results || [];
+        } catch {
+          results = [];
         }
-        let serverAttempt = null;
-        let closedReason = null;
-        if (userRole === 'learner') {
-          try {
-            serverAttempt = await quizService.startQuizAttempt(quizId);
-          } catch (startErr) {
-            serverAttempt = null;
-            if (startErr?.code === 'QUIZ_CLOSED') {
-              closedReason = startErr.message || 'Bài kiểm tra này đã quá hạn nộp';
-            }
-          }
-        }
+        const activeAttempt = userRole === 'learner' ? loadedQuiz?.active_attempt || null : null;
+        const isOverdue =
+          userRole === 'learner' &&
+          Boolean(loadedQuiz?.due_at && new Date(loadedQuiz.due_at).getTime() < Date.now());
         if (active) {
           setError(null);
-          setQuizClosedMsg(closedReason);
-          applyQuizData(quizRes.quiz, results, serverAttempt);
+          setQuizClosedMsg(
+            isOverdue && !activeAttempt ? 'Bài kiểm tra này đã quá hạn nộp' : null,
+          );
+          applyQuizData(loadedQuiz, results, activeAttempt);
         }
       } catch (err) {
         if (active) setError(err);
@@ -173,6 +166,33 @@ export function QuizTakePage() {
       active = false;
     };
   }, [quizId, applyQuizData, userRole]);
+
+  const handleStartAttempt = async () => {
+    setStarting(true);
+    setError(null);
+    try {
+      const serverAttempt = await quizService.startQuizAttempt(quizId);
+      setLatestResult(null);
+      setAnswers({});
+      setAttemptId(serverAttempt.attempt_id);
+      setRemainingSeconds(Math.max(0, Number(serverAttempt.remaining_seconds) || 0));
+      setQuizClosedMsg(null);
+      autoSubmittedRef.current = false;
+      try {
+        sessionStorage.removeItem(draftKey);
+      } catch {
+        // ignore
+      }
+    } catch (startErr) {
+      if (startErr?.code === 'QUIZ_CLOSED') {
+        setQuizClosedMsg(startErr.message || 'Bài kiểm tra này đã quá hạn nộp');
+      } else {
+        setError(startErr);
+      }
+    } finally {
+      setStarting(false);
+    }
+  };
 
   const submitAttempt = useCallback(
     async (isAuto = false) => {
@@ -203,6 +223,7 @@ export function QuizTakePage() {
 
         setLatestResult(res);
         setAttemptId(null);
+        setRemainingSeconds(null);
         toast.success(
           isAuto
             ? 'Hết giờ! Hệ thống đã tự động nộp bài kiểm tra.'
@@ -225,10 +246,19 @@ export function QuizTakePage() {
   );
 
   useEffect(() => {
-    if (!quiz || latestResult || quizClosedMsg || remainingSeconds === null) return undefined;
+    if (
+      isTeacherOrAdmin ||
+      !quiz ||
+      !attemptId ||
+      latestResult ||
+      quizClosedMsg ||
+      remainingSeconds === null
+    ) {
+      return undefined;
+    }
 
     if (remainingSeconds <= 0) {
-      if (!autoSubmittedRef.current && userRole === 'learner') {
+      if (!autoSubmittedRef.current) {
         autoSubmittedRef.current = true;
         submitAttempt(true);
       }
@@ -240,7 +270,15 @@ export function QuizTakePage() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [quiz, latestResult, quizClosedMsg, remainingSeconds, submitAttempt, userRole]);
+  }, [
+    isTeacherOrAdmin,
+    quiz,
+    attemptId,
+    latestResult,
+    quizClosedMsg,
+    remainingSeconds,
+    submitAttempt,
+  ]);
 
   const handleSelectOption = (questionId, optionIndex) => {
     setAnswers((prev) => {
@@ -268,7 +306,9 @@ export function QuizTakePage() {
       // ignore
     }
     setLatestResult(null);
-    loadQuizAndResults();
+    setAttemptId(null);
+    setRemainingSeconds(null);
+    setAnswers({});
   };
 
   if (loading) {
@@ -291,7 +331,8 @@ export function QuizTakePage() {
 
   const questions = quiz?.questions || [];
   const answeredCount = questions.filter((q) => answers[q.id] !== undefined).length;
-  const isTeacherOrAdmin = userRole === 'teacher' || userRole === 'admin';
+  const learnerReadyToStart =
+    !isTeacherOrAdmin && !attemptId && !latestResult && !quizClosedMsg;
 
   return (
     <div className="space-y-6">
@@ -315,7 +356,17 @@ export function QuizTakePage() {
           <div className="flex items-center gap-3">
             {quizClosedMsg ? (
               <Badge variant="rose">Đã quá hạn nộp</Badge>
-            ) : (
+            ) : isTeacherOrAdmin ? (
+              <>
+                <div className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-800">
+                  <Clock className="h-4 w-4 text-blue-700" />
+                  Thời lượng: {quiz?.duration_minutes} phút
+                </div>
+                <Badge variant="blue">
+                  {userRole === 'admin' ? 'Chế độ xem đề Quản trị' : 'Chế độ xem đề Giảng viên'}
+                </Badge>
+              </>
+            ) : attemptId ? (
               <>
                 <div
                   className={`inline-flex items-center gap-2 rounded-md border px-3.5 py-2 font-mono text-sm font-semibold ${
@@ -330,20 +381,21 @@ export function QuizTakePage() {
                   {formatCountdown(remainingSeconds || 0)}
                 </div>
 
-                {!isTeacherOrAdmin ? (
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => setConfirmOpen(true)}
-                    className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
-                  >
-                    <Send className="h-4 w-4" />
-                    Nộp bài ({answeredCount}/{questions.length})
-                  </button>
-                ) : (
-                  <Badge variant="blue">Chế độ xem đề Giảng viên</Badge>
-                )}
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setConfirmOpen(true)}
+                  className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
+                >
+                  <Send className="h-4 w-4" />
+                  Nộp bài ({answeredCount}/{questions.length})
+                </button>
               </>
+            ) : (
+              <div className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-800">
+                <Clock className="h-4 w-4 text-blue-700" />
+                {quiz?.duration_minutes} phút
+              </div>
             )}
           </div>
         ) : null}
@@ -404,6 +456,58 @@ export function QuizTakePage() {
             >
               Quay về khóa học
             </Link>
+          </div>
+        </div>
+      ) : learnerReadyToStart ? (
+        <div className="mx-auto max-w-2xl rounded-lg border border-slate-300 bg-white p-8 text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-md border border-blue-200 bg-blue-50 text-blue-700">
+            <ClipboardCheck className="h-7 w-7" />
+          </div>
+          <h2 className="text-xl font-semibold text-slate-950">Sẵn sàng làm bài kiểm tra</h2>
+          <p className="mt-2 text-sm text-slate-600">
+            Đồng hồ đếm ngược chỉ bắt đầu tính giờ khi bạn nhấn nút bắt đầu bên dưới. Khi đang trong
+            thời gian làm bài, hệ thống sẽ tạm khóa chức năng xem đáp án các lượt nộp trước.
+          </p>
+
+          <div className="my-6 grid grid-cols-2 gap-3 text-left sm:grid-cols-3">
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+              <p className="text-xs text-slate-500">Số câu hỏi</p>
+              <p className="mt-0.5 text-lg font-semibold text-slate-950">{questions.length}</p>
+            </div>
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+              <p className="text-xs text-slate-500">Thời lượng</p>
+              <p className="mt-0.5 text-lg font-semibold text-slate-950">
+                {quiz?.duration_minutes} phút
+              </p>
+            </div>
+            <div className="col-span-2 rounded-md border border-slate-200 bg-slate-50 p-3 sm:col-span-1">
+              <p className="text-xs text-slate-500">Đã nộp trước đó</p>
+              <p className="mt-0.5 text-lg font-semibold text-slate-950">
+                {resultsHistory.length} lần
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-center gap-3">
+            <Link
+              to={`/courses/${courseId}?tab=quizzes`}
+              className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+            >
+              Quay lại khóa học
+            </Link>
+            <button
+              type="button"
+              disabled={starting || questions.length === 0}
+              onClick={handleStartAttempt}
+              className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-60"
+            >
+              <Play className="h-4 w-4" />
+              {starting
+                ? 'Đang khởi tạo...'
+                : resultsHistory.length > 0
+                  ? 'Bắt đầu làm lại bài'
+                  : 'Bắt đầu tính giờ làm bài'}
+            </button>
           </div>
         </div>
       ) : (

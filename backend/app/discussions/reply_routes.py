@@ -42,7 +42,7 @@ def delete_reply(course_id, topic, reply_id):
     ).first()
     if not post:
         abort(404, description="Không tìm thấy bình luận.")
-    if post.author_id != g.current_user.id and g.current_user.role != "teacher":
+    if post.author_id != g.current_user.id and g.current_user.role not in ("teacher", "admin"):
         abort(403, description="Bạn không có quyền xóa bình luận này.")
     db.session.delete(post)
     db.session.commit()

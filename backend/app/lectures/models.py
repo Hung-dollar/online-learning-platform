@@ -62,6 +62,33 @@ class LectureCompletion(db.Model):
     )
 
 
+class LectureStudy(db.Model):
+    """Theo dõi thời gian học bài giảng phía server (chống bỏ qua bộ đếm 5 phút)."""
+
+    __tablename__ = "lecture_studies"
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    lecture_id = db.Column(
+        db.Integer,
+        db.ForeignKey("lectures.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    )
+    started_at = db.Column(
+        db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+    updated_at = db.Column(
+        db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+    accumulated_seconds = db.Column(
+        db.Integer, nullable=False, default=0, server_default="0"
+    )
+
+
 class CourseMaterial(db.Model):
     """Slide PDF / tài liệu đính kèm theo từng chương của khóa học (Rev 009)."""
 

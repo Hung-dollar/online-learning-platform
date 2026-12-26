@@ -18,27 +18,55 @@ const TABS = [
   { id: 'logs', label: 'Nhật ký hệ thống', icon: History },
 ];
 
+const PAGE_LIMIT = 15;
+
 export function AdminDashboardPage() {
   const [activeTab, setActiveTab] = useState('create-course');
-  const [users, setUsers] = useState([]);
+  const [allUsers, setAllUsers] = useState([]);
+  const [pagedUsers, setPagedUsers] = useState([]);
+  const [usersPagination, setUsersPagination] = useState(null);
+  const [usersSearch, setUsersSearch] = useState('');
+  const [debouncedUsersQuery, setDebouncedUsersQuery] = useState('');
+  const [usersPage, setUsersPage] = useState(1);
+
   const [courses, setCourses] = useState([]);
   const [usersUnsupported, setUsersUnsupported] = useState(false);
+
   const [logs, setLogs] = useState([]);
+  const [logsPagination, setLogsPagination] = useState(null);
+  const [logsSearch, setLogsSearch] = useState('');
+  const [debouncedLogsQuery, setDebouncedLogsQuery] = useState('');
+  const [logsPage, setLogsPage] = useState(1);
+
   const [loading, setLoading] = useState(true);
   const [refreshingLogs, setRefreshingLogs] = useState(false);
   const [error, setError] = useState(null);
 
-  const loadData = useCallback(async () => {
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setDebouncedUsersQuery(usersSearch.trim());
+      setUsersPage(1);
+    }, 250);
+    return () => clearTimeout(id);
+  }, [usersSearch]);
+
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setDebouncedLogsQuery(logsSearch.trim());
+      setLogsPage(1);
+    }, 250);
+    return () => clearTimeout(id);
+  }, [logsSearch]);
+
+  const loadCoreData = useCallback(async () => {
     setError(null);
     try {
-      const [usersRes, logsRes, coursesRes] = await Promise.all([
+      const [allUsersRes, coursesRes] = await Promise.all([
         adminService.listUsers(),
-        adminService.getAuditLogs(),
         courseService.getCourses(),
       ]);
-      setUsers(usersRes.users || []);
-      setUsersUnsupported(Boolean(usersRes.unsupported));
-      setLogs(logsRes.logs || []);
+      setAllUsers(allUsersRes.users || []);
+      setUsersUnsupported(Boolean(allUsersRes.unsupported));
       setCourses(coursesRes.courses || []);
     } catch (err) {
       setError(err);
@@ -47,18 +75,49 @@ export function AdminDashboardPage() {
     }
   }, []);
 
+  const loadUsersPage = useCallback(async () => {
+    try {
+      const res = await adminService.listUsers({
+        q: debouncedUsersQuery,
+        page: usersPage,
+        limit: PAGE_LIMIT,
+      });
+      setPagedUsers(res.users || []);
+      setUsersPagination(res.pagination || null);
+      setUsersUnsupported(Boolean(res.unsupported));
+    } catch (err) {
+      setError(err);
+    }
+  }, [debouncedUsersQuery, usersPage]);
+
+  const loadLogsPage = useCallback(async () => {
+    setRefreshingLogs(true);
+    try {
+      const res = await adminService.getAuditLogs({
+        q: debouncedLogsQuery,
+        page: logsPage,
+        limit: PAGE_LIMIT,
+      });
+      setLogs(res.logs || []);
+      setLogsPagination(res.pagination || null);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setRefreshingLogs(false);
+    }
+  }, [debouncedLogsQuery, logsPage]);
+
+  const reloadAll = useCallback(async () => {
+    await Promise.all([loadCoreData(), loadUsersPage(), loadLogsPage()]);
+  }, [loadCoreData, loadUsersPage, loadLogsPage]);
+
   useEffect(() => {
     let active = true;
-    Promise.all([
-      adminService.listUsers(),
-      adminService.getAuditLogs(),
-      courseService.getCourses(),
-    ])
-      .then(([usersRes, logsRes, coursesRes]) => {
+    Promise.all([adminService.listUsers(), courseService.getCourses()])
+      .then(([allUsersRes, coursesRes]) => {
         if (!active) return;
-        setUsers(usersRes.users || []);
-        setUsersUnsupported(Boolean(usersRes.unsupported));
-        setLogs(logsRes.logs || []);
+        setAllUsers(allUsersRes.users || []);
+        setUsersUnsupported(Boolean(allUsersRes.unsupported));
         setCourses(coursesRes.courses || []);
         setError(null);
       })
@@ -73,24 +132,59 @@ export function AdminDashboardPage() {
     };
   }, []);
 
-  const refreshLogs = async () => {
-    setRefreshingLogs(true);
-    try {
-      const res = await adminService.getAuditLogs();
-      setLogs(res.logs || []);
-    } catch (err) {
-      setError(err);
-    } finally {
-      setRefreshingLogs(false);
-    }
-  };
+  useEffect(() => {
+    let active = true;
+    adminService
+      .listUsers({
+        q: debouncedUsersQuery,
+        page: usersPage,
+        limit: PAGE_LIMIT,
+      })
+      .then((res) => {
+        if (!active) return;
+        setPagedUsers(res.users || []);
+        setUsersPagination(res.pagination || null);
+        setUsersUnsupported(Boolean(res.unsupported));
+      })
+      .catch((err) => {
+        if (active) setError(err);
+      });
+    return () => {
+      active = false;
+    };
+  }, [debouncedUsersQuery, usersPage]);
+
+  useEffect(() => {
+    let active = true;
+    adminService
+      .getAuditLogs({
+        q: debouncedLogsQuery,
+        page: logsPage,
+        limit: PAGE_LIMIT,
+      })
+      .then((res) => {
+        if (!active) return;
+        setLogs(res.logs || []);
+        setLogsPagination(res.pagination || null);
+      })
+      .catch((err) => {
+        if (active) setError(err);
+      })
+      .finally(() => {
+        if (active) setRefreshingLogs(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [debouncedLogsQuery, logsPage]);
 
   if (loading) {
     return <Spinner size="lg" label="Đang tải bảng điều khiển Admin..." />;
   }
 
-  const teacherCount = users.filter((u) => u.role === 'teacher').length;
-  const learnerCount = users.filter((u) => u.role === 'learner').length;
+  const teacherCount = allUsers.filter((u) => u.role === 'teacher').length;
+  const learnerCount = allUsers.filter((u) => u.role === 'learner').length;
+  const totalLogsCount = logsPagination?.total ?? logs.length;
 
   return (
     <div className="space-y-6">
@@ -122,13 +216,13 @@ export function AdminDashboardPage() {
             <p className="text-xs font-medium text-slate-600">Học viên</p>
           </div>
           <div className="rounded-md border border-slate-300 bg-slate-50 px-4 py-2.5">
-            <p className="text-lg font-semibold text-slate-950">{logs.length}</p>
+            <p className="text-lg font-semibold text-slate-950">{totalLogsCount}</p>
             <p className="text-xs font-medium text-slate-600">Audit logs</p>
           </div>
         </div>
       </div>
 
-      <ErrorAlert error={error} onRetry={loadData} />
+      <ErrorAlert error={error} onRetry={reloadAll} />
 
       <Tabs
         tabs={TABS}
@@ -140,26 +234,38 @@ export function AdminDashboardPage() {
       <div role="tabpanel" aria-labelledby={`tab-${activeTab}`} tabIndex={0}>
         {activeTab === 'create-course' ? (
           <AdminCourseForm
-            users={users}
+            users={allUsers}
             usersUnsupported={usersUnsupported}
-            onCourseCreated={loadData}
+            onCourseCreated={reloadAll}
           />
         ) : null}
 
         {activeTab === 'courses' ? (
-          <AdminCoursesPanel courses={courses} users={users} onChanged={loadData} />
+          <AdminCoursesPanel courses={courses} users={allUsers} onChanged={reloadAll} />
         ) : null}
 
         {activeTab === 'users' ? (
           <AdminUsersPanel
-            users={users}
+            users={pagedUsers}
             usersUnsupported={usersUnsupported}
-            onRoleUpdated={loadData}
+            onRoleUpdated={reloadAll}
+            searchTerm={usersSearch}
+            onSearchChange={setUsersSearch}
+            pagination={usersPagination}
+            onPageChange={setUsersPage}
           />
         ) : null}
 
         {activeTab === 'logs' ? (
-          <AdminLogsPanel logs={logs} onRefresh={refreshLogs} refreshing={refreshingLogs} />
+          <AdminLogsPanel
+            logs={logs}
+            onRefresh={loadLogsPage}
+            refreshing={refreshingLogs}
+            searchTerm={logsSearch}
+            onSearchChange={setLogsSearch}
+            pagination={logsPagination}
+            onPageChange={setLogsPage}
+          />
         ) : null}
       </div>
     </div>

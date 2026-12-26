@@ -10,6 +10,7 @@ _test_upload_dir = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["SECRET_KEY"] = "test-phase2-secret"
 os.environ["UPLOAD_DIR"] = _test_upload_dir.name
+os.environ["MIN_LECTURE_STUDY_SECONDS"] = "0"
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -336,7 +337,7 @@ with app.app_context():
     )
     # Cannot inspect answers while in_progress
     r_in_prog = l1_c.get(f"/api/quizzes/{qid}/attempts/{aid}")
-    check_d8("Cannot view attempt detail while in_progress -> 409", r_in_prog, 409, "CONFLICT")
+    check_d8("Cannot view attempt detail while in_progress -> 409", r_in_prog, 409, "ATTEMPT_IN_PROGRESS")
     check(
         "GET /results excludes in_progress attempts",
         len(l1_c.get(f"/api/quizzes/{qid}/results").get_json()["results"]) == 0,
@@ -577,11 +578,18 @@ with app.app_context():
         and up_json.get("filename", "").endswith(".png"),
     )
 
+    # Attach uploaded image to a lecture in c1_id (where l1 is enrolled) before learner fetches it
+    t1_c.put(
+        f"/api/lectures/{lec1}",
+        json={"body": f"![diagram]({up_json.get('url', '')})"},
+        headers={"X-CSRF-Token": t1_csrf},
+    )
     r_get_img = l1_c.get(up_json.get("url", "/api/uploads/images/missing.png"))
     check(
-        "Authenticated learner fetches uploaded PNG with nosniff",
+        "Enrolled learner fetches uploaded PNG with nosniff & private cache",
         r_get_img.status_code == 200
-        and r_get_img.headers.get("X-Content-Type-Options") == "nosniff",
+        and r_get_img.headers.get("X-Content-Type-Options") == "nosniff"
+        and "private" in (r_get_img.headers.get("Cache-Control") or ""),
     )
     r_get_img.close()
 
@@ -792,18 +800,6 @@ with app.app_context():
     )
     check_d8("Learner cannot upload PDF -> 403 FORBIDDEN", r_pdf_learner, 403, "FORBIDDEN")
 
-    r_get_pdf = l1_c.get(pdf_json.get("url", "/api/uploads/materials/missing.pdf") + "?download=1")
-    check(
-        "Authenticated learner fetches PDF with nosniff & attachment",
-        r_get_pdf.status_code == 200
-        and r_get_pdf.headers.get("X-Content-Type-Options") == "nosniff"
-        and "attachment" in (r_get_pdf.headers.get("Content-Disposition") or ""),
-    )
-    r_get_pdf.close()
-
-    r_pdf_trav = l1_c.get("/api/uploads/materials/..%2F..%2Frun.py")
-    check("Reject PDF path traversal -> 404", r_pdf_trav.status_code == 404)
-
     r_mat_add = t1_c.post(
         f"/api/courses/{c1_id}/materials",
         json={
@@ -817,6 +813,19 @@ with app.app_context():
     )
     mat_id = (r_mat_add.get_json() or {}).get("material", {}).get("id")
     check("Teacher creates course material -> 201", r_mat_add.status_code == 201 and bool(mat_id))
+
+    r_get_pdf = l1_c.get(pdf_json.get("url", "/api/uploads/materials/missing.pdf") + "?download=1")
+    check(
+        "Enrolled learner fetches PDF with nosniff, private cache & attachment",
+        r_get_pdf.status_code == 200
+        and r_get_pdf.headers.get("X-Content-Type-Options") == "nosniff"
+        and "private" in (r_get_pdf.headers.get("Cache-Control") or "")
+        and "attachment" in (r_get_pdf.headers.get("Content-Disposition") or ""),
+    )
+    r_get_pdf.close()
+
+    r_pdf_trav = l1_c.get("/api/uploads/materials/..%2F..%2Frun.py")
+    check("Reject PDF path traversal -> 404", r_pdf_trav.status_code == 404)
 
     check(
         "Teacher 2 cannot add material to Course 1 -> 403",
@@ -852,12 +861,13 @@ with app.app_context():
     mig_dir = os.path.join(os.path.dirname(__file__), "..", "migrations")
     sd = ScriptDirectory(mig_dir)
     check(
-        "Single head is '009_course_materials'",
-        sd.get_heads() == ["009_course_materials"],
+        "Single head is '010_security_and_study_tracking'",
+        sd.get_heads() == ["010_security_and_study_tracking"],
     )
 
     _test_upload_dir.cleanup()
     print(f"\n{'=' * 50}")
     print(f"  PASSED: {passed}  |  FAILED: {failed}")
     print(f"{'=' * 50}")
-    sys.exit(1 if failed else 0)
+    if __name__ == "__main__":
+        sys.exit(1 if failed else 0)

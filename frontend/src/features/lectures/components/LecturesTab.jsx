@@ -14,7 +14,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { API_BASE_URL } from '../../../shared/config/env';
@@ -72,7 +72,12 @@ export function LecturesTab({
   onEnrollRequest,
 }) {
   const toast = useToast();
-  const [nowMs] = useState(() => Date.now());
+  const canManage = isCourseTeacher || userRole === 'admin';
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, []);
   const sortedLectures = useMemo(
     () => [...lectures].sort((a, b) => (a.order_index || 0) - (b.order_index || 0)),
     [lectures],
@@ -139,7 +144,7 @@ export function LecturesTab({
     }
   };
 
-  const canViewContent = isCourseTeacher || userRole === 'admin' || isEnrolled;
+  const canViewContent = canManage || isEnrolled;
 
   if (!canViewContent) {
     return (
@@ -304,7 +309,7 @@ export function LecturesTab({
             </button>
           ) : null}
 
-          {isCourseTeacher ? (
+          {canManage ? (
             <button
               type="button"
               onClick={() => handleOpenCreate('')}
@@ -322,12 +327,12 @@ export function LecturesTab({
           icon={BookOpen}
           title="Chưa có bài giảng nào"
           description={
-            isCourseTeacher
+            canManage
               ? 'Hãy bấm "Thêm bài giảng" để đăng video hoặc tài liệu đầu tiên cho khóa học.'
               : 'Giảng viên chưa đăng tải bài giảng nào cho khóa học này.'
           }
           action={
-            isCourseTeacher ? (
+            canManage ? (
               <button
                 type="button"
                 onClick={() => handleOpenCreate('')}
@@ -362,7 +367,7 @@ export function LecturesTab({
                 .filter((g) => g.lectures.length > 0)
                 .findIndex((g) => g.name === group.name);
               const canReorderThisChapter =
-                isCourseTeacher && group.lectures.length > 0 && lectureChapterCount > 1;
+                canManage && group.lectures.length > 0 && lectureChapterCount > 1;
 
               return (
                 <section
@@ -436,7 +441,7 @@ export function LecturesTab({
                         </>
                       ) : null}
 
-                      {isCourseTeacher ? (
+                      {canManage ? (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -513,7 +518,7 @@ export function LecturesTab({
                                 </div>
                               </div>
 
-                              {isCourseTeacher ? (
+                              {canManage ? (
                                 <div className="flex shrink-0 items-center gap-0.5">
                                   <button
                                     type="button"

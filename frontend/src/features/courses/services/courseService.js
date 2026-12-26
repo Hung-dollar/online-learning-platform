@@ -15,12 +15,19 @@ function normalizeCourseDetail(data) {
 }
 
 export const courseService = {
-  async getCourses() {
+  async getCourses({ q = '', page = null, limit = null } = {}) {
     if (USE_MOCK_LEARNING) {
       return mockApi.getCourses();
     }
-    const { data } = await httpClient.get('/courses');
-    return { courses: data.courses || [] };
+    const params = {};
+    if (q && q.trim()) params.q = q.trim();
+    if (page !== null && page !== undefined) params.page = page;
+    if (limit !== null && limit !== undefined) params.limit = limit;
+    const { data } = await httpClient.get('/courses', { params });
+    return {
+      courses: data.courses || [],
+      pagination: data.pagination || null,
+    };
   },
 
   async getCourseById(courseId) {

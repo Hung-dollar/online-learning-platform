@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.auth.models import User
 from app.core.database import db
-from app.courses.models import Course
+from app.courses.models import Course, Enrollment
 from app.courses.services import (
     can_access_course_content,
     can_manage_course,
@@ -216,9 +216,16 @@ def update_quiz(quiz_id: int, data: dict, user):
 
     if "questions" in data:
         has_attempts = (
-            QuizAttempt.query.filter_by(
-                quiz_id=quiz.id, status="submitted"
-            ).first()
+            QuizAttempt.query.join(
+                Enrollment,
+                (Enrollment.course_id == quiz.course_id)
+                & (Enrollment.user_id == QuizAttempt.user_id),
+            )
+            .filter(
+                QuizAttempt.quiz_id == quiz.id,
+                QuizAttempt.status == "submitted",
+            )
+            .first()
             is not None
         )
         if has_attempts:
@@ -264,6 +271,46 @@ def delete_quiz(quiz_id: int, user):
     return {"message": "Đã xóa bài kiểm tra"}, None, None, 200
 
 
+def _resolve_active_attempt(quiz: Quiz, user_id: int, now: datetime) -> dict | None:
+    """Kiểm tra phiên in_progress hiện tại; tự động chốt 0 điểm nếu đã quá hạn."""
+    due_utc = _ensure_utc(quiz.due_at) if quiz.due_at is not None else None
+    duration = timedelta(minutes=quiz.duration_minutes)
+    grace = timedelta(seconds=QUIZ_GRACE_SECONDS)
+
+    active = (
+        QuizAttempt.query.filter_by(
+            quiz_id=quiz.id, user_id=user_id, status="in_progress"
+        )
+        .order_by(QuizAttempt.id.desc())
+        .first()
+    )
+    if not active or active.started_at is None:
+        return None
+
+    started_utc = _ensure_utc(active.started_at)
+    expires_at = started_utc + duration
+    if due_utc is not None and due_utc < expires_at:
+        expires_at = due_utc
+
+    if now < expires_at + grace:
+        remaining = max(0, int((expires_at - now).total_seconds()))
+        return {
+            "attempt_id": active.id,
+            "quiz_id": quiz.id,
+            "started_at": format_iso_utc(started_utc),
+            "expires_at": format_iso_utc(expires_at),
+            "remaining_seconds": remaining,
+            "status": "in_progress",
+        }
+
+    # Phiên cũ đã quá hạn cả thời gian bù trễ -> đóng lại thành submitted 0 điểm
+    active.status = "submitted"
+    active.score = 0.0
+    active.submitted_at = expires_at
+    db.session.commit()
+    return None
+
+
 def get_quiz_for_user(quiz_id: int, user):
     """Lấy đề bài kiểm tra; tuyệt đối ẩn correct_index đối với Learner."""
     quiz = db.session.get(Quiz, quiz_id)
@@ -279,7 +326,12 @@ def get_quiz_for_user(quiz_id: int, user):
             403,
         )
 
-    return quiz.to_dict(include_answers=can_manage), None, None, 200
+    payload = quiz.to_dict(include_answers=can_manage)
+    if user.role == "learner":
+        payload["active_attempt"] = _resolve_active_attempt(
+            quiz, user.id, datetime.now(timezone.utc)
+        )
+    return payload, None, None, 200
 
 
 def start_quiz_attempt(quiz_id: int, user):
@@ -546,6 +598,12 @@ def get_quiz_results(quiz_id: int, user):
     )
     if user.role == "learner":
         query = query.filter(QuizAttempt.user_id == user.id)
+    else:
+        query = query.join(
+            Enrollment,
+            (Enrollment.course_id == quiz.course_id)
+            & (Enrollment.user_id == QuizAttempt.user_id),
+        )
 
     rows = query.order_by(
         QuizAttempt.submitted_at.desc(), QuizAttempt.id.desc()
@@ -585,6 +643,14 @@ def get_quiz_attempt_detail(quiz_id: int, attempt_id: int, user):
                 "FORBIDDEN",
                 "Bạn không có quyền xem chi tiết lượt làm bài này",
                 403,
+            )
+        # Chặn xem đáp án các lượt nộp trước khi đang có 1 phiên làm lại in_progress
+        if _resolve_active_attempt(quiz, user.id, datetime.now(timezone.utc)) is not None:
+            return (
+                None,
+                "ATTEMPT_IN_PROGRESS",
+                "Bạn đang trong thời gian làm lại bài kiểm tra này nên chưa thể xem đáp án các lượt nộp trước",
+                409,
             )
     else:
         if not can_manage_course(user, quiz.course_id):

@@ -90,7 +90,7 @@ function NewTopicForm({ onSubmit, onCancel }) {
   );
 }
 
-function DiscussionThread({ discussionId, isCourseTeacher, onBack }) {
+function DiscussionThread({ discussionId, canModerate, onBack }) {
   const { user } = useAuth();
   const toast = useToast();
   const [data, setData] = useState(null);
@@ -266,7 +266,7 @@ function DiscussionThread({ discussionId, isCourseTeacher, onBack }) {
                     <h3 className="text-lg font-semibold text-slate-950">{data.discussion.title}</h3>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    {isCourseTeacher ? (
+                    {canModerate ? (
                       <button
                         type="button"
                         onClick={handleTogglePin}
@@ -285,7 +285,7 @@ function DiscussionThread({ discussionId, isCourseTeacher, onBack }) {
                         <Edit3 className="h-3.5 w-3.5" /> Sửa
                       </button>
                     ) : null}
-                    {isTopicAuthor || isCourseTeacher ? (
+                    {isTopicAuthor || canModerate ? (
                       <button
                         type="button"
                         onClick={handleDeleteTopic}
@@ -309,7 +309,7 @@ function DiscussionThread({ discussionId, isCourseTeacher, onBack }) {
               {data.replies.length} câu trả lời
             </h4>
             {data.replies.map((r) => {
-              const canDeleteReply = r.author?.id === user?.id || isCourseTeacher;
+              const canDeleteReply = r.author?.id === user?.id || canModerate;
               return (
                 <div
                   key={r.id}
@@ -370,8 +370,9 @@ export function DiscussionsTab({ courseId, isCourseTeacher, isEnrolled }) {
   const [selectedId, setSelectedId] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
 
-  // Khớp với backend TV3 (course_member): chỉ Teacher phụ trách hoặc Learner đã ghi danh.
-  const canParticipate = isCourseTeacher || isEnrolled;
+  // Khớp với backend TV3 (course_member): Teacher phụ trách, Admin hoặc Learner đã ghi danh.
+  const canModerate = isCourseTeacher || user?.role === 'admin';
+  const canParticipate = canModerate || isEnrolled;
 
   const load = useCallback(async () => {
     setError(null);
@@ -427,7 +428,7 @@ export function DiscussionsTab({ courseId, isCourseTeacher, isEnrolled }) {
     return (
       <DiscussionThread
         discussionId={selectedId}
-        isCourseTeacher={isCourseTeacher}
+        canModerate={canModerate}
         onBack={() => {
           setSelectedId(null);
           load();

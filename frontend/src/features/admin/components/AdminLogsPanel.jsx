@@ -4,18 +4,30 @@ import { useState } from 'react';
 import { Badge } from '../../../shared/ui/Badge';
 import { formatDateTime } from '../../../shared/utils/formatters';
 
-export function AdminLogsPanel({ logs, onRefresh, refreshing }) {
-  const [query, setQuery] = useState('');
+export function AdminLogsPanel({
+  logs,
+  onRefresh,
+  refreshing,
+  searchTerm = '',
+  onSearchChange = null,
+  pagination = null,
+  onPageChange = null,
+}) {
+  const [localQuery, setLocalQuery] = useState('');
+  const activeQuery = onSearchChange ? searchTerm : localQuery;
+  const setActiveQuery = onSearchChange || setLocalQuery;
 
-  const filteredLogs = logs.filter((log) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      (log.actor_email || '').toLowerCase().includes(q) ||
-      (log.action || '').toLowerCase().includes(q) ||
-      (log.target || '').toLowerCase().includes(q)
-    );
-  });
+  const filteredLogs = onSearchChange
+    ? logs
+    : logs.filter((log) => {
+        const q = activeQuery.trim().toLowerCase();
+        if (!q) return true;
+        return (
+          (log.actor_email || '').toLowerCase().includes(q) ||
+          (log.action || '').toLowerCase().includes(q) ||
+          (log.target || '').toLowerCase().includes(q)
+        );
+      });
 
   return (
     <div className="rounded-lg border border-slate-300 bg-white p-6">
@@ -39,9 +51,9 @@ export function AdminLogsPanel({ logs, onRefresh, refreshing }) {
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Lọc email, action, target..."
+              value={activeQuery}
+              onChange={(e) => setActiveQuery(e.target.value)}
+              placeholder="Lọc action, target_type..."
               className="w-full rounded-md border border-slate-300 py-2 pr-3 pl-9 text-sm text-slate-950 placeholder:text-slate-400 outline-none transition-colors focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
             />
           </div>
@@ -94,6 +106,33 @@ export function AdminLogsPanel({ logs, onRefresh, refreshing }) {
           </tbody>
         </table>
       </div>
+
+      {pagination && onPageChange && pagination.total_pages > 1 ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700">
+          <span>
+            Trang <strong>{pagination.page}</strong> / {pagination.total_pages} (tổng{' '}
+            {pagination.total} bản ghi)
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={pagination.page <= 1}
+              onClick={() => onPageChange(pagination.page - 1)}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium hover:bg-slate-50 disabled:opacity-50"
+            >
+              ← Trước
+            </button>
+            <button
+              type="button"
+              disabled={pagination.page >= pagination.total_pages}
+              onClick={() => onPageChange(pagination.page + 1)}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium hover:bg-slate-50 disabled:opacity-50"
+            >
+              Sau →
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
