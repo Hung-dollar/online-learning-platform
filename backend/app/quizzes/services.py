@@ -44,6 +44,32 @@ def _validate_quiz_title(raw_title):
     return title, None
 
 
+def _validate_quiz_chapter(raw_chapter):
+    if raw_chapter is None:
+        return "", None
+    if not isinstance(raw_chapter, str):
+        return None, "Tên chương phải là chuỗi văn bản"
+    chapter = raw_chapter.strip()
+    if len(chapter) > 255:
+        return None, "Tên chương không được vượt quá 255 ký tự"
+    return chapter, None
+
+
+def _validate_quiz_due_at(raw_due_at):
+    if raw_due_at is None or (isinstance(raw_due_at, str) and not raw_due_at.strip()):
+        return None, None
+    if not isinstance(raw_due_at, str):
+        return None, "due_at phải là chuỗi ngày giờ ISO-8601 hợp lệ"
+    raw = raw_due_at.strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(raw)
+    except ValueError:
+        return None, "due_at phải là chuỗi ngày giờ ISO-8601 hợp lệ"
+    return _ensure_utc(dt), None
+
+
 def _validate_quiz_duration(raw_duration):
     if raw_duration is None:
         raw_duration = 15
@@ -110,6 +136,14 @@ def create_quiz(course_id: int, data: dict):
     if err:
         return None, "BAD_REQUEST", err, 400
 
+    chapter, err = _validate_quiz_chapter(data.get("chapter", ""))
+    if err:
+        return None, "BAD_REQUEST", err, 400
+
+    due_at, err = _validate_quiz_due_at(data.get("due_at"))
+    if err:
+        return None, "BAD_REQUEST", err, 400
+
     duration_minutes, err = _validate_quiz_duration(data.get("duration_minutes", 15))
     if err:
         return None, "BAD_REQUEST", err, 400
@@ -121,7 +155,9 @@ def create_quiz(course_id: int, data: dict):
     quiz = Quiz(
         course_id=course_id,
         title=title,
+        chapter=chapter,
         duration_minutes=duration_minutes,
+        due_at=due_at,
     )
     db.session.add(quiz)
     db.session.flush()
@@ -159,6 +195,18 @@ def update_quiz(quiz_id: int, data: dict, user):
         if err:
             return None, "BAD_REQUEST", err, 400
         quiz.title = title
+
+    if "chapter" in data:
+        chapter, err = _validate_quiz_chapter(data.get("chapter"))
+        if err:
+            return None, "BAD_REQUEST", err, 400
+        quiz.chapter = chapter
+
+    if "due_at" in data:
+        due_at, err = _validate_quiz_due_at(data.get("due_at"))
+        if err:
+            return None, "BAD_REQUEST", err, 400
+        quiz.due_at = due_at
 
     if "duration_minutes" in data:
         duration_minutes, err = _validate_quiz_duration(data.get("duration_minutes"))
@@ -244,6 +292,15 @@ def start_quiz_attempt(quiz_id: int, user):
         return None, "FORBIDDEN", "Bạn chưa đăng ký khóa học này", 403
 
     now = datetime.now(timezone.utc)
+    due_utc = _ensure_utc(quiz.due_at) if quiz.due_at is not None else None
+    if due_utc is not None and now > due_utc:
+        return (
+            None,
+            "QUIZ_CLOSED",
+            "Bài kiểm tra này đã quá hạn nộp",
+            409,
+        )
+
     duration = timedelta(minutes=quiz.duration_minutes)
     grace = timedelta(seconds=QUIZ_GRACE_SECONDS)
 
@@ -257,6 +314,8 @@ def start_quiz_attempt(quiz_id: int, user):
     if active and active.started_at is not None:
         started_utc = _ensure_utc(active.started_at)
         expires_at = started_utc + duration
+        if due_utc is not None and due_utc < expires_at:
+            expires_at = due_utc
         if now < expires_at + grace:
             remaining = max(0, int((expires_at - now).total_seconds()))
             return (
@@ -279,6 +338,8 @@ def start_quiz_attempt(quiz_id: int, user):
         db.session.flush()
 
     expires_at = now + duration
+    if due_utc is not None and due_utc < expires_at:
+        expires_at = due_utc
     attempt = QuizAttempt(
         quiz_id=quiz.id,
         user_id=user.id,
@@ -298,7 +359,7 @@ def start_quiz_attempt(quiz_id: int, user):
             "quiz_id": quiz.id,
             "started_at": format_iso_utc(now),
             "expires_at": format_iso_utc(expires_at),
-            "remaining_seconds": int(duration.total_seconds()),
+            "remaining_seconds": max(0, int((expires_at - now).total_seconds())),
             "status": "in_progress",
         },
         None,
@@ -357,10 +418,26 @@ def submit_quiz_attempt(quiz_id: int, data: dict, user):
         )
 
     now = datetime.now(timezone.utc)
+    due_utc = _ensure_utc(quiz.due_at) if quiz.due_at is not None else None
+    if due_utc is not None and now > due_utc + timedelta(seconds=QUIZ_GRACE_SECONDS):
+        if attempt is not None:
+            attempt.status = "submitted"
+            attempt.score = 0.0
+            attempt.submitted_at = due_utc
+            db.session.commit()
+        return (
+            None,
+            "QUIZ_CLOSED",
+            "Bài kiểm tra này đã quá hạn nộp",
+            409,
+        )
+
     if attempt is not None and attempt.started_at is not None:
         expires_at = _ensure_utc(attempt.started_at) + timedelta(
             minutes=quiz.duration_minutes
         )
+        if due_utc is not None and due_utc < expires_at:
+            expires_at = due_utc
         if now > expires_at + timedelta(seconds=QUIZ_GRACE_SECONDS):
             attempt.status = "submitted"
             attempt.score = 0.0

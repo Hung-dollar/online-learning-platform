@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  CalendarClock,
   ClipboardCheck,
   Clock,
   Edit3,
@@ -9,7 +10,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { Badge } from '../../../shared/ui/Badge';
@@ -24,6 +25,7 @@ import { QuizBuilderModal } from './QuizBuilderModal';
 export function QuizzesTab({
   courseId,
   quizzes = [],
+  lectures = [],
   isCourseTeacher,
   isEnrolled,
   userRole,
@@ -31,6 +33,7 @@ export function QuizzesTab({
   onEnrollRequest,
 }) {
   const toast = useToast();
+  const [nowMs] = useState(() => Date.now());
   const [builderOpen, setBuilderOpen] = useState(false);
   const [editingQuiz, setEditingQuiz] = useState(null);
   const [editingLocked, setEditingLocked] = useState(false);
@@ -45,6 +48,19 @@ export function QuizzesTab({
 
   const canAccess = isCourseTeacher || userRole === 'admin' || isEnrolled;
   const quizKey = quizzes.map((q) => q.id).join(',');
+
+  const existingChapters = useMemo(() => {
+    const names = new Set();
+    for (const lec of lectures) {
+      const ch = (lec.chapter || '').trim();
+      if (ch) names.add(ch);
+    }
+    for (const q of quizzes) {
+      const ch = (q.chapter || '').trim();
+      if (ch) names.add(ch);
+    }
+    return Array.from(names);
+  }, [lectures, quizzes]);
 
   useEffect(() => {
     if (userRole !== 'learner' || !isEnrolled || !quizKey) return undefined;
@@ -225,6 +241,10 @@ export function QuizzesTab({
             const count = quiz.question_count ?? quiz.questions?.length;
             const attempts = userRole === 'learner' ? attemptsByQuiz[quiz.id] || [] : [];
             const hasAttempts = attempts.length > 0;
+            const isOverdue = Boolean(
+              quiz.due_at && new Date(quiz.due_at).getTime() < nowMs,
+            );
+            const isLockedForLearner = userRole === 'learner' && isOverdue;
             return (
               <div
                 key={quiz.id}
@@ -232,7 +252,10 @@ export function QuizzesTab({
               >
                 <div>
                   <div className="mb-2 flex items-center justify-between gap-2">
-                    <Badge variant="blue">Trắc nghiệm</Badge>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="blue">Trắc nghiệm</Badge>
+                      {isOverdue ? <Badge variant="rose">Quá hạn</Badge> : null}
+                    </div>
                     <div className="flex items-center gap-1">
                       <span className="font-mono text-xs text-slate-600">QUIZ #{quiz.id}</span>
                       {isCourseTeacher ? (
@@ -259,6 +282,9 @@ export function QuizzesTab({
                     </div>
                   </div>
                   <h4 className="text-base font-semibold text-slate-950">{quiz.title}</h4>
+                  {quiz.chapter ? (
+                    <p className="mt-1 text-xs font-medium text-slate-500">{quiz.chapter}</p>
+                  ) : null}
                   <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-700">
                     <span className="inline-flex items-center gap-1.5">
                       <Clock className="h-4 w-4 text-blue-700" />
@@ -274,6 +300,16 @@ export function QuizzesTab({
                       <span className="text-slate-500">{quiz.attempt_count} lượt nộp</span>
                     ) : null}
                   </div>
+                  {quiz.due_at ? (
+                    <p
+                      className={`mt-2 inline-flex items-center gap-1.5 text-xs ${
+                        isOverdue ? 'font-medium text-rose-700' : 'text-slate-600'
+                      }`}
+                    >
+                      <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                      Hạn nộp: {formatDateTime(quiz.due_at)}
+                    </p>
+                  ) : null}
                   {hasAttempts ? (
                     <div className="mt-3">
                       <Badge variant="emerald">
@@ -295,19 +331,31 @@ export function QuizzesTab({
                       Xem lại bài làm
                     </button>
                   ) : null}
-                  <Link
-                    to={`/courses/${courseId}/quizzes/${quiz.id}`}
-                    className={`inline-flex items-center justify-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800 ${
-                      hasAttempts ? 'flex-1' : 'w-full'
-                    }`}
-                  >
-                    {isCourseTeacher
-                      ? 'Xem đề & Kết quả'
-                      : hasAttempts
-                        ? 'Làm lại bài'
-                        : 'Bắt đầu làm bài'}
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
+                  {isLockedForLearner ? (
+                    <button
+                      type="button"
+                      disabled
+                      className={`inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-md bg-slate-200 px-4 py-2 text-sm font-medium text-slate-600 ${
+                        hasAttempts ? 'flex-1' : 'w-full'
+                      }`}
+                    >
+                      Đã quá hạn nộp
+                    </button>
+                  ) : (
+                    <Link
+                      to={`/courses/${courseId}/quizzes/${quiz.id}`}
+                      className={`inline-flex items-center justify-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800 ${
+                        hasAttempts ? 'flex-1' : 'w-full'
+                      }`}
+                    >
+                      {isCourseTeacher
+                        ? 'Xem đề & Kết quả'
+                        : hasAttempts
+                          ? 'Làm lại bài'
+                          : 'Bắt đầu làm bài'}
+                      <ArrowRight className="h-4 w-4" />
+                    </Link>
+                  )}
                 </div>
               </div>
             );
@@ -325,6 +373,7 @@ export function QuizzesTab({
         onSubmit={handleCreateOrUpdateQuiz}
         initialQuiz={editingQuiz}
         questionsLocked={editingLocked}
+        existingChapters={existingChapters}
       />
 
       <Modal

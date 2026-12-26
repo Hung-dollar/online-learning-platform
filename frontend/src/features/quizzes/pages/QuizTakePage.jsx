@@ -41,6 +41,7 @@ export function QuizTakePage() {
   const [answers, setAnswers] = useState({});
   const [remainingSeconds, setRemainingSeconds] = useState(null);
   const [attemptId, setAttemptId] = useState(null);
+  const [quizClosedMsg, setQuizClosedMsg] = useState(null);
   const [latestResult, setLatestResult] = useState(null);
   const [reviewData, setReviewData] = useState(null);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -111,13 +112,18 @@ export function QuizTakePage() {
         }
       }
       let serverAttempt = null;
+      let closedReason = null;
       if (userRole === 'learner') {
         try {
           serverAttempt = await quizService.startQuizAttempt(quizId);
-        } catch {
+        } catch (startErr) {
           serverAttempt = null;
+          if (startErr?.code === 'QUIZ_CLOSED') {
+            closedReason = startErr.message || 'Bài kiểm tra này đã quá hạn nộp';
+          }
         }
       }
+      setQuizClosedMsg(closedReason);
       applyQuizData(quizRes.quiz, results, serverAttempt);
     } catch (err) {
       setError(err);
@@ -141,15 +147,20 @@ export function QuizTakePage() {
           }
         }
         let serverAttempt = null;
+        let closedReason = null;
         if (userRole === 'learner') {
           try {
             serverAttempt = await quizService.startQuizAttempt(quizId);
-          } catch {
+          } catch (startErr) {
             serverAttempt = null;
+            if (startErr?.code === 'QUIZ_CLOSED') {
+              closedReason = startErr.message || 'Bài kiểm tra này đã quá hạn nộp';
+            }
           }
         }
         if (active) {
           setError(null);
+          setQuizClosedMsg(closedReason);
           applyQuizData(quizRes.quiz, results, serverAttempt);
         }
       } catch (err) {
@@ -214,7 +225,7 @@ export function QuizTakePage() {
   );
 
   useEffect(() => {
-    if (!quiz || latestResult || remainingSeconds === null) return undefined;
+    if (!quiz || latestResult || quizClosedMsg || remainingSeconds === null) return undefined;
 
     if (remainingSeconds <= 0) {
       if (!autoSubmittedRef.current && userRole === 'learner') {
@@ -229,7 +240,7 @@ export function QuizTakePage() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [quiz, latestResult, remainingSeconds, submitAttempt, userRole]);
+  }, [quiz, latestResult, quizClosedMsg, remainingSeconds, submitAttempt, userRole]);
 
   const handleSelectOption = (questionId, optionIndex) => {
     setAnswers((prev) => {
@@ -293,40 +304,54 @@ export function QuizTakePage() {
             <ArrowLeft className="h-3.5 w-3.5" /> Quay lại khóa học
           </Link>
           <h1 className="mt-1 truncate text-xl font-semibold text-slate-950">{quiz?.title}</h1>
+          {quiz?.due_at ? (
+            <p className="mt-0.5 text-xs text-slate-600">
+              Hạn nộp: <span className="font-medium">{formatDateTime(quiz.due_at)}</span>
+            </p>
+          ) : null}
         </div>
 
         {!latestResult ? (
           <div className="flex items-center gap-3">
-            <div
-              className={`inline-flex items-center gap-2 rounded-md border px-3.5 py-2 font-mono text-sm font-semibold ${
-                remainingSeconds <= 20
-                  ? 'border-rose-400 bg-rose-50 text-rose-800'
-                  : remainingSeconds <= 60
-                    ? 'border-amber-400 bg-amber-50 text-amber-900'
-                    : 'border-slate-300 bg-slate-50 text-slate-900'
-              }`}
-            >
-              <Clock className="h-4 w-4" />
-              {formatCountdown(remainingSeconds || 0)}
-            </div>
-
-            {!isTeacherOrAdmin ? (
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => setConfirmOpen(true)}
-                className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
-              >
-                <Send className="h-4 w-4" />
-                Nộp bài ({answeredCount}/{questions.length})
-              </button>
+            {quizClosedMsg ? (
+              <Badge variant="rose">Đã quá hạn nộp</Badge>
             ) : (
-              <Badge variant="blue">Chế độ xem đề Giảng viên</Badge>
+              <>
+                <div
+                  className={`inline-flex items-center gap-2 rounded-md border px-3.5 py-2 font-mono text-sm font-semibold ${
+                    remainingSeconds <= 20
+                      ? 'border-rose-400 bg-rose-50 text-rose-800'
+                      : remainingSeconds <= 60
+                        ? 'border-amber-400 bg-amber-50 text-amber-900'
+                        : 'border-slate-300 bg-slate-50 text-slate-900'
+                  }`}
+                >
+                  <Clock className="h-4 w-4" />
+                  {formatCountdown(remainingSeconds || 0)}
+                </div>
+
+                {!isTeacherOrAdmin ? (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setConfirmOpen(true)}
+                    className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
+                  >
+                    <Send className="h-4 w-4" />
+                    Nộp bài ({answeredCount}/{questions.length})
+                  </button>
+                ) : (
+                  <Badge variant="blue">Chế độ xem đề Giảng viên</Badge>
+                )}
+              </>
             )}
           </div>
         ) : null}
       </div>
 
+      {quizClosedMsg ? (
+        <ErrorAlert error={{ code: 'QUIZ_CLOSED', message: quizClosedMsg }} />
+      ) : null}
       <ErrorAlert error={error} />
 
       {latestResult ? (
@@ -473,7 +498,7 @@ export function QuizTakePage() {
                 })}
               </div>
 
-              {!isTeacherOrAdmin ? (
+              {!isTeacherOrAdmin && !quizClosedMsg ? (
                 <button
                   type="button"
                   disabled={submitting}

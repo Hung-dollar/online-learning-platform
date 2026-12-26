@@ -688,13 +688,84 @@ with app.app_context():
         ).status_code == 403,
     )
 
-    # ---- [8] Alembic Linear Head Check ---------------------------------------
-    print("\n[8] Alembic migration graph check")
+    # ---- [8] Quiz Chapter & Due Date Enforcement ----------------------------
+    print("\n[8] Quiz chapter assignment, due_at & QUIZ_CLOSED")
+    future_due = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
+    past_due = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+    r_q_due = t1_c.post(
+        f"/api/courses/{c1_id}/quizzes",
+        json={
+            "title": "Due Date Quiz",
+            "chapter": "Chương 2: Bảo mật",
+            "duration_minutes": 10,
+            "due_at": future_due,
+            "questions": [
+                {"question_text": "1+1=?", "options": ["1", "2"], "correct_index": 1}
+            ],
+        },
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    q_due_obj = (r_q_due.get_json() or {}).get("quiz", {})
+    q_due_id = q_due_obj.get("id")
+    check(
+        "Create quiz saves chapter & due_at -> 201",
+        r_q_due.status_code == 201
+        and q_due_obj.get("chapter") == "Chương 2: Bảo mật"
+        and bool(q_due_obj.get("due_at")),
+    )
+
+    c1_detail_q = l1_c.get(f"/api/courses/{c1_id}").get_json()["quizzes"]
+    matched_q = next((q for q in c1_detail_q if q["id"] == q_due_id), None)
+    check(
+        "GET /courses/<id> returns quiz chapter, due_at & is_completed=False",
+        matched_q is not None
+        and matched_q.get("chapter") == "Chương 2: Bảo mật"
+        and bool(matched_q.get("due_at"))
+        and matched_q.get("is_completed") is False,
+    )
+
+    # Submit before due_at -> is_completed becomes True
+    l1_c.post(
+        f"/api/quizzes/{q_due_id}/attempts",
+        json={"answers": [{"question_id": q_due_obj["questions"][0]["id"], "selected_index": 1}]},
+        headers={"X-CSRF-Token": l1_csrf},
+    )
+    c1_detail_after = l1_c.get(f"/api/courses/{c1_id}").get_json()["quizzes"]
+    matched_after = next((q for q in c1_detail_after if q["id"] == q_due_id), None)
+    check("Quiz is_completed flips True after submission", matched_after and matched_after.get("is_completed") is True)
+
+    # Update chapter & due_at to the past even after submission -> 200
+    r_q_past = t1_c.put(
+        f"/api/quizzes/{q_due_id}",
+        json={"chapter": "Chương 3: Tổng kết", "due_at": past_due},
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    check(
+        "Update quiz chapter & due_at allowed after submission -> 200",
+        r_q_past.status_code == 200 and r_q_past.get_json()["quiz"]["chapter"] == "Chương 3: Tổng kết",
+    )
+
+    r_start_closed = l1_c.post(
+        f"/api/quizzes/{q_due_id}/start",
+        json={},
+        headers={"X-CSRF-Token": l1_csrf},
+    )
+    check_d8("Start overdue quiz -> 409 QUIZ_CLOSED", r_start_closed, 409, "QUIZ_CLOSED")
+
+    r_sub_closed = l1_c.post(
+        f"/api/quizzes/{q_due_id}/attempts",
+        json={"answers": []},
+        headers={"X-CSRF-Token": l1_csrf},
+    )
+    check_d8("Submit overdue quiz -> 409 QUIZ_CLOSED", r_sub_closed, 409, "QUIZ_CLOSED")
+
+    # ---- [9] Alembic Linear Head Check ---------------------------------------
+    print("\n[9] Alembic migration graph check")
     mig_dir = os.path.join(os.path.dirname(__file__), "..", "migrations")
     sd = ScriptDirectory(mig_dir)
     check(
-        "Single head is '007_lecture_chapters'",
-        sd.get_heads() == ["007_lecture_chapters"],
+        "Single head is '008_quiz_chapter_and_due_date'",
+        sd.get_heads() == ["008_quiz_chapter_and_due_date"],
     )
 
     _test_upload_dir.cleanup()

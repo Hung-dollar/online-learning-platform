@@ -2,8 +2,10 @@ import {
   ArrowDown,
   ArrowUp,
   BookOpen,
+  CalendarClock,
   CheckCircle2,
   ChevronDown,
+  ClipboardCheck,
   Edit3,
   FileText,
   Lock,
@@ -12,19 +14,42 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 
+import { Badge } from '../../../shared/ui/Badge';
 import { EmptyState } from '../../../shared/ui/EmptyState';
 import { Modal } from '../../../shared/ui/Modal';
 import { useToast } from '../../../shared/ui/toastContext';
+import { formatDateTime } from '../../../shared/utils/formatters';
 import { lectureService } from '../services/lectureService';
 import { LectureFormModal } from './LectureFormModal';
 import { LectureViewer } from './LectureViewer';
 
 const DEFAULT_CHAPTER_NAME = 'Nội dung chung';
 
+function getDueBadge(quiz, isLearner, nowMs) {
+  if (isLearner && quiz.is_completed) {
+    return { label: 'Đã nộp', variant: 'emerald' };
+  }
+  const diffMs = new Date(quiz.due_at).getTime() - nowMs;
+  if (diffMs < 0) {
+    return { label: 'Quá hạn', variant: 'rose' };
+  }
+  const hoursLeft = Math.floor(diffMs / (1000 * 60 * 60));
+  if (hoursLeft < 24) {
+    return {
+      label: hoursLeft <= 1 ? 'Sắp hết hạn' : `Còn ${hoursLeft} giờ`,
+      variant: 'amber',
+    };
+  }
+  const daysLeft = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+  return { label: `Còn ${daysLeft} ngày`, variant: 'blue' };
+}
+
 export function LecturesTab({
   courseId,
   lectures = [],
+  quizzes = [],
   isCourseTeacher,
   isEnrolled,
   userRole,
@@ -34,6 +59,7 @@ export function LecturesTab({
   onEnrollRequest,
 }) {
   const toast = useToast();
+  const [nowMs] = useState(() => Date.now());
   const sortedLectures = useMemo(
     () => [...lectures].sort((a, b) => (a.order_index || 0) - (b.order_index || 0)),
     [lectures],
@@ -42,16 +68,33 @@ export function LecturesTab({
   const chapterGroups = useMemo(() => {
     const groups = [];
     const indexByName = new Map();
-    for (const lec of sortedLectures) {
-      const name = lec.chapter?.trim() || DEFAULT_CHAPTER_NAME;
+    const ensureGroup = (name) => {
       if (!indexByName.has(name)) {
         indexByName.set(name, groups.length);
-        groups.push({ name, lectures: [] });
+        groups.push({ name, lectures: [], quizzes: [] });
       }
-      groups[indexByName.get(name)].lectures.push(lec);
+      return groups[indexByName.get(name)];
+    };
+
+    for (const lec of sortedLectures) {
+      const name = lec.chapter?.trim() || DEFAULT_CHAPTER_NAME;
+      ensureGroup(name).lectures.push(lec);
+    }
+    for (const quiz of quizzes) {
+      const ch = quiz.chapter?.trim();
+      if (!ch) continue;
+      ensureGroup(ch).quizzes.push(quiz);
     }
     return groups;
-  }, [sortedLectures]);
+  }, [sortedLectures, quizzes]);
+
+  const upcomingQuizzes = useMemo(
+    () =>
+      quizzes
+        .filter((q) => Boolean(q.due_at))
+        .sort((a, b) => new Date(a.due_at).getTime() - new Date(b.due_at).getTime()),
+    [quizzes],
+  );
 
   const [localSelectedId, setLocalSelectedId] = useState(
     initialLectureId ? Number(initialLectureId) : null,
@@ -112,6 +155,8 @@ export function LecturesTab({
   }
 
   const selectedLecture = sortedLectures.find((l) => l.id === effectiveSelectedId) || null;
+  const hasUpcomingPanel = upcomingQuizzes.length > 0;
+  const lectureChapterCount = chapterGroups.filter((g) => g.lectures.length > 0).length;
   const allCollapsed =
     chapterGroups.length > 0 && chapterGroups.every((g) => collapsedChapters.has(g.name));
 
@@ -136,13 +181,18 @@ export function LecturesTab({
   };
 
   const handleMoveChapter = async (groupIdx, direction) => {
-    const targetIdx = groupIdx + direction;
-    if (targetIdx < 0 || targetIdx >= chapterGroups.length || reorderingChapters) return;
-    const names = chapterGroups.map((g) =>
+    const lectureGroups = chapterGroups.filter((g) => g.lectures.length > 0);
+    const currentGroup = chapterGroups[groupIdx];
+    const currentLecPos = lectureGroups.findIndex((g) => g.name === currentGroup?.name);
+    const targetLecPos = currentLecPos + direction;
+    if (currentLecPos < 0 || targetLecPos < 0 || targetLecPos >= lectureGroups.length || reorderingChapters) {
+      return;
+    }
+    const names = lectureGroups.map((g) =>
       g.name === DEFAULT_CHAPTER_NAME ? '' : g.name,
     );
-    const [moved] = names.splice(groupIdx, 1);
-    names.splice(targetIdx, 0, moved);
+    const [moved] = names.splice(currentLecPos, 1);
+    names.splice(targetLecPos, 0, moved);
     setReorderingChapters(true);
     try {
       await lectureService.reorderChapters(courseId, names);
@@ -226,7 +276,7 @@ export function LecturesTab({
             Nội dung bài giảng ({sortedLectures.length} bài · {chapterGroups.length} chương)
           </h3>
           <p className="text-xs text-slate-600">
-            Lộ trình học tập chia theo từng chương giúp theo dõi và học tập mạch lạc hơn
+            Lộ trình học tập chia theo từng chương, kèm bài kiểm tra và hạn nộp tương ứng
           </p>
         </div>
 
@@ -254,7 +304,7 @@ export function LecturesTab({
         </div>
       </div>
 
-      {sortedLectures.length === 0 ? (
+      {chapterGroups.length === 0 ? (
         <EmptyState
           icon={BookOpen}
           title="Chưa có bài giảng nào"
@@ -278,15 +328,28 @@ export function LecturesTab({
         />
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="space-y-3 lg:col-span-4 xl:col-span-4">
+          <div
+            className={`space-y-3 lg:col-span-4 ${
+              hasUpcomingPanel ? 'xl:col-span-3' : 'xl:col-span-4'
+            }`}
+          >
             {chapterGroups.map((group, groupIdx) => {
               const isCollapsed = collapsedChapters.has(group.name);
-              const doneCount = group.lectures.filter((l) => l.is_completed).length;
+              const totalItems = group.lectures.length + group.quizzes.length;
+              const doneCount =
+                group.lectures.filter((l) => l.is_completed).length +
+                group.quizzes.filter((q) => q.is_completed).length;
               const allDone =
                 userRole === 'learner' &&
                 isEnrolled &&
-                group.lectures.length > 0 &&
-                doneCount === group.lectures.length;
+                totalItems > 0 &&
+                doneCount === totalItems;
+
+              const lecGroupOrder = chapterGroups
+                .filter((g) => g.lectures.length > 0)
+                .findIndex((g) => g.name === group.name);
+              const canReorderThisChapter =
+                isCourseTeacher && group.lectures.length > 0 && lectureChapterCount > 1;
 
               return (
                 <section
@@ -310,7 +373,7 @@ export function LecturesTab({
                       </span>
                     </button>
 
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-1">
                       {userRole === 'learner' && isEnrolled ? (
                         <span
                           className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
@@ -319,19 +382,19 @@ export function LecturesTab({
                               : 'bg-slate-200 text-slate-700'
                           }`}
                         >
-                          {doneCount}/{group.lectures.length}
+                          {doneCount}/{totalItems}
                         </span>
                       ) : (
                         <span className="text-[11px] font-medium text-slate-500">
-                          {group.lectures.length} bài
+                          {totalItems} mục
                         </span>
                       )}
 
-                      {isCourseTeacher && chapterGroups.length > 1 ? (
+                      {canReorderThisChapter ? (
                         <>
                           <button
                             type="button"
-                            disabled={groupIdx === 0 || reorderingChapters}
+                            disabled={lecGroupOrder === 0 || reorderingChapters}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleMoveChapter(groupIdx, -1);
@@ -345,7 +408,7 @@ export function LecturesTab({
                           <button
                             type="button"
                             disabled={
-                              groupIdx === chapterGroups.length - 1 || reorderingChapters
+                              lecGroupOrder === lectureChapterCount - 1 || reorderingChapters
                             }
                             onClick={(e) => {
                               e.stopPropagation();
@@ -383,7 +446,7 @@ export function LecturesTab({
                         const active = lecture.id === selectedLecture?.id;
                         const isVideo = lecture.content_type === 'video';
                         return (
-                          <li key={lecture.id}>
+                          <li key={`lec-${lecture.id}`}>
                             <div
                               onClick={() => selectLecture(lecture.id)}
                               role="button"
@@ -466,6 +529,50 @@ export function LecturesTab({
                           </li>
                         );
                       })}
+
+                      {group.quizzes.map((quiz) => {
+                        const isOverdue = Boolean(
+                          quiz.due_at && new Date(quiz.due_at).getTime() < nowMs,
+                        );
+                        return (
+                          <li key={`quiz-${quiz.id}`}>
+                            <Link
+                              to={`/courses/${courseId}/quizzes/${quiz.id}`}
+                              className="flex items-start justify-between gap-2 bg-amber-50/30 px-3.5 py-3 transition-colors hover:bg-blue-50/60"
+                            >
+                              <div className="flex min-w-0 items-start gap-2.5">
+                                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded bg-amber-100 text-amber-800">
+                                  <ClipboardCheck className="h-3.5 w-3.5" />
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="line-clamp-2 text-sm font-medium text-slate-900">
+                                    {quiz.title}
+                                  </p>
+                                  <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+                                    <span>Quiz · {quiz.duration_minutes} phút</span>
+                                    {quiz.due_at ? (
+                                      <span className={isOverdue ? 'font-medium text-rose-700' : ''}>
+                                        · Hạn {formatDateTime(quiz.due_at)}
+                                      </span>
+                                    ) : null}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {userRole === 'learner' && isEnrolled && quiz.is_completed ? (
+                                <CheckCircle2
+                                  className="mt-1 h-4 w-4 shrink-0 text-emerald-600"
+                                  aria-label="Đã nộp bài"
+                                />
+                              ) : isOverdue ? (
+                                <Badge variant="rose" className="mt-0.5 shrink-0">
+                                  Quá hạn
+                                </Badge>
+                              ) : null}
+                            </Link>
+                          </li>
+                        );
+                      })}
                     </ul>
                   ) : null}
                 </section>
@@ -473,7 +580,11 @@ export function LecturesTab({
             })}
           </div>
 
-          <div className="lg:col-span-8 xl:col-span-8">
+          <div
+            className={`lg:col-span-8 ${
+              hasUpcomingPanel ? 'xl:col-span-6' : 'xl:col-span-8'
+            }`}
+          >
             <LectureViewer
               lecture={selectedLecture}
               canToggleComplete={userRole === 'learner' && isEnrolled}
@@ -481,6 +592,47 @@ export function LecturesTab({
               onToggleComplete={handleToggleComplete}
             />
           </div>
+
+          {hasUpcomingPanel ? (
+            <aside className="lg:col-span-12 xl:col-span-3">
+              <div className="rounded-lg border border-slate-300 bg-white p-5">
+                <h4 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-950">
+                  <CalendarClock className="h-4 w-4 text-blue-700" />
+                  Sắp đến hạn
+                </h4>
+                <ul className="divide-y divide-slate-200">
+                  {upcomingQuizzes.map((quiz) => {
+                    const badge = getDueBadge(
+                      quiz,
+                      userRole === 'learner' && isEnrolled,
+                      nowMs,
+                    );
+                    return (
+                      <li key={quiz.id} className="py-3 first:pt-0 last:pb-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <Link
+                            to={`/courses/${courseId}/quizzes/${quiz.id}`}
+                            className="line-clamp-2 text-sm font-medium text-slate-900 hover:text-blue-700"
+                          >
+                            {quiz.title}
+                          </Link>
+                          <Badge variant={badge.variant} className="shrink-0">
+                            {badge.label}
+                          </Badge>
+                        </div>
+                        {quiz.chapter ? (
+                          <p className="mt-0.5 truncate text-xs text-slate-500">{quiz.chapter}</p>
+                        ) : null}
+                        <p className="mt-1 text-xs font-medium text-slate-700">
+                          {formatDateTime(quiz.due_at)}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </aside>
+          ) : null}
         </div>
       )}
 

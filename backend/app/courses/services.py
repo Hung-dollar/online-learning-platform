@@ -454,28 +454,30 @@ def get_course_detail(course_id: int, user):
         if quiz_ids
         else {}
     )
+    completed_quiz_ids: set[int] = set()
+    if enrolled and quiz_ids:
+        completed_quiz_ids = {
+            row[0]
+            for row in db.session.query(func.distinct(QuizAttempt.quiz_id))
+            .filter(
+                QuizAttempt.user_id == user.id,
+                QuizAttempt.status == "submitted",
+                QuizAttempt.quiz_id.in_(quiz_ids),
+            )
+            .all()
+        }
+
     serialized_quizzes = [
         {
             **q.to_summary_dict(question_count=question_counts.get(q.id, 0)),
             "attempt_count": int(attempt_counts.get(q.id, 0)),
+            "is_completed": (q.id in completed_quiz_ids) if enrolled else False,
         }
         for q in quizzes
     ]
 
     progress = None
     if enrolled:
-        completed_quiz_count = 0
-        if quiz_ids:
-            completed_quiz_count = int(
-                db.session.query(func.count(func.distinct(QuizAttempt.quiz_id)))
-                .filter(
-                    QuizAttempt.user_id == user.id,
-                    QuizAttempt.status == "submitted",
-                    QuizAttempt.quiz_id.in_(quiz_ids),
-                )
-                .scalar()
-                or 0
-            )
         next_lec = next(
             (lec.id for lec in lectures if lec.id not in completed_lec_ids),
             None,
@@ -483,7 +485,7 @@ def get_course_detail(course_id: int, user):
         progress = _build_progress_dict(
             len(completed_lec_ids),
             len(lectures),
-            completed_quiz_count,
+            len(completed_quiz_ids),
             len(quizzes),
             next_lec,
         )

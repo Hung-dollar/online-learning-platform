@@ -300,6 +300,7 @@ export function CourseDetailPage() {
               <LecturesTab
                 courseId={courseId}
                 lectures={lectures}
+                quizzes={quizzes}
                 isCourseTeacher={isCourseTeacher}
                 isEnrolled={isEnrolled}
                 userRole={user?.role}
@@ -314,6 +315,7 @@ export function CourseDetailPage() {
               <QuizzesTab
                 courseId={courseId}
                 quizzes={quizzes}
+                lectures={lectures}
                 isCourseTeacher={isCourseTeacher}
                 isEnrolled={isEnrolled}
                 userRole={user?.role}

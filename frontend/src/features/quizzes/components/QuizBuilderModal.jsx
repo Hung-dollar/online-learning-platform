@@ -1,15 +1,19 @@
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Download,
   FileText,
+  FolderOpen,
   ListChecks,
   Plus,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { ErrorAlert } from '../../../shared/ui/ErrorAlert';
 import { Modal } from '../../../shared/ui/Modal';
@@ -39,10 +43,161 @@ function isSingleEmptyQuestion(list) {
   );
 }
 
-function QuizBuilderForm({ onClose, onSubmit, initialQuiz = null, questionsLocked = false }) {
+function toLocalDateTimeInput(isoString) {
+  if (!isoString) return '';
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function QuizChapterPicker({ value, existingChapters, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [creatingNew, setCreatingNew] = useState(false);
+  const containerRef = useRef(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [open]);
+
+  if (creatingNew) {
+    return (
+      <div className="flex items-center gap-2">
+        <input
+          ref={inputRef}
+          id="quizChapter"
+          type="text"
+          maxLength={255}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Nhập tên chương mới..."
+          className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-950 placeholder:text-slate-400 outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
+        />
+        <button
+          type="button"
+          onClick={() => setCreatingNew(false)}
+          className="shrink-0 rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+        >
+          Chọn có sẵn
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        id="quizChapter"
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-sm text-slate-950 transition-colors hover:border-slate-400 focus:border-blue-700 focus:ring-2 focus:ring-blue-100 focus:outline-none"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <FolderOpen className="h-4 w-4 shrink-0 text-slate-500" />
+          <span className="truncate">{value.trim() || 'Không gắn chương'}</span>
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {open ? (
+        <div
+          role="listbox"
+          className="absolute top-full left-0 z-40 mt-1.5 w-full overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg"
+        >
+          <div className="max-h-56 overflow-y-auto p-1.5">
+            <button
+              type="button"
+              role="option"
+              aria-selected={!value.trim()}
+              onClick={() => {
+                onChange('');
+                setOpen(false);
+              }}
+              className={`flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                !value.trim()
+                  ? 'bg-blue-50 font-medium text-blue-800'
+                  : 'text-slate-800 hover:bg-slate-50'
+              }`}
+            >
+              <span>Không gắn chương</span>
+              {!value.trim() ? <Check className="h-4 w-4 text-blue-700" /> : null}
+            </button>
+            {existingChapters.map((name) => {
+              const selected = value.trim() === name;
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => {
+                    onChange(name);
+                    setOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                    selected
+                      ? 'bg-blue-50 font-medium text-blue-800'
+                      : 'text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="truncate">{name}</span>
+                  {selected ? <Check className="h-4 w-4 shrink-0 text-blue-700" /> : null}
+                </button>
+              );
+            })}
+          </div>
+          <div className="border-t border-slate-200 bg-slate-50 p-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setCreatingNew(true);
+                onChange('');
+                requestAnimationFrame(() => inputRef.current?.focus());
+              }}
+              className="flex w-full items-center gap-1.5 rounded-md px-3 py-2 text-left text-xs font-semibold text-blue-700 hover:bg-blue-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Nhập tên chương mới
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function QuizBuilderForm({
+  onClose,
+  onSubmit,
+  initialQuiz = null,
+  questionsLocked = false,
+  existingChapters = [],
+}) {
   const toast = useToast();
   const isEditing = Boolean(initialQuiz);
   const [title, setTitle] = useState(initialQuiz?.title || '');
+  const [chapter, setChapter] = useState(initialQuiz?.chapter || '');
+  const [dueAt, setDueAt] = useState(() => toLocalDateTimeInput(initialQuiz?.due_at));
   const [durationMinutes, setDurationMinutes] = useState(initialQuiz?.duration_minutes || 15);
   const [questions, setQuestions] = useState(
     initialQuiz?.questions?.length
@@ -203,7 +358,9 @@ function QuizBuilderForm({ onClose, onSubmit, initialQuiz = null, questionsLocke
     try {
       const payload = {
         title: title.trim(),
+        chapter: chapter.trim(),
         duration_minutes: duration,
+        due_at: dueAt ? new Date(dueAt).toISOString() : null,
       };
       if (!questionsLocked) {
         payload.questions = questions.map((q) => ({
@@ -258,6 +415,51 @@ function QuizBuilderForm({ onClose, onSubmit, initialQuiz = null, questionsLocke
               onChange={(e) => setDurationMinutes(e.target.value)}
               className="w-full rounded-md border border-slate-300 px-3.5 py-2.5 text-sm text-slate-950 outline-none transition-colors focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
             />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="quizChapter" className="mb-1.5 block text-sm font-medium text-slate-800">
+              Chương / Phần học
+            </label>
+            <QuizChapterPicker
+              value={chapter}
+              existingChapters={existingChapters}
+              onChange={setChapter}
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Quiz gắn chương sẽ hiển thị ngay cuối chương trong tab Bài giảng.
+            </p>
+          </div>
+
+          <div>
+            <label htmlFor="quizDueAt" className="mb-1.5 block text-sm font-medium text-slate-800">
+              Hạn nộp bài (tùy chọn)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id="quizDueAt"
+                type="datetime-local"
+                value={dueAt}
+                onChange={(e) => setDueAt(e.target.value)}
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-950 outline-none transition-colors focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
+              />
+              {dueAt ? (
+                <button
+                  type="button"
+                  onClick={() => setDueAt('')}
+                  title="Xóa hạn nộp"
+                  aria-label="Xóa hạn nộp"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : null}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              Tự động hiển thị trong mục <strong>Sắp đến hạn</strong> và khóa nộp sau hạn.
+            </p>
           </div>
         </div>
 
@@ -532,6 +734,7 @@ export function QuizBuilderModal({
   onSubmit,
   initialQuiz = null,
   questionsLocked = false,
+  existingChapters = [],
 }) {
   return (
     <Modal
@@ -542,10 +745,12 @@ export function QuizBuilderModal({
     >
       {isOpen ? (
         <QuizBuilderForm
+          key={initialQuiz?.id ?? 'new'}
           onClose={onClose}
           onSubmit={onSubmit}
           initialQuiz={initialQuiz}
           questionsLocked={questionsLocked}
+          existingChapters={existingChapters}
         />
       ) : null}
     </Modal>

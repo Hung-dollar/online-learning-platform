@@ -7,6 +7,8 @@ Cách chạy trong Docker:
     docker compose exec backend python seed.py
 """
 
+from datetime import datetime, timedelta, timezone
+
 from werkzeug.security import generate_password_hash
 
 from app import create_app
@@ -100,14 +102,27 @@ def ensure_quiz(
     title: str,
     duration_minutes: int,
     questions: list[dict],
+    chapter: str = "",
+    due_at: datetime | None = None,
 ) -> Quiz:
     quiz = Quiz.query.filter_by(course_id=course_id, title=title).first()
     if quiz:
+        changed = False
+        if not quiz.chapter and chapter:
+            quiz.chapter = chapter
+            changed = True
+        if quiz.due_at is None and due_at is not None:
+            quiz.due_at = due_at
+            changed = True
+        if changed:
+            db.session.flush()
         return quiz
     quiz = Quiz(
         course_id=course_id,
         title=title,
+        chapter=chapter,
         duration_minutes=duration_minutes,
+        due_at=due_at,
     )
     db.session.add(quiz)
     db.session.flush()
@@ -289,6 +304,7 @@ def seed_database() -> None:
     )
 
     # 6. Quizzes & sample attempt
+    now_utc = datetime.now(timezone.utc)
     quiz1 = ensure_quiz(
         course1.id,
         "Kiểm tra giữa kỳ — Bảo mật Session & REST API",
@@ -320,6 +336,8 @@ def seed_database() -> None:
                 "correct_index": 1,
             },
         ],
+        chapter="Chương 2: Bảo mật & Giao diện React",
+        due_at=now_utc + timedelta(days=14),
     )
     ensure_quiz(
         course3.id,
@@ -342,6 +360,8 @@ def seed_database() -> None:
                 "correct_index": 0,
             },
         ],
+        chapter="Chương 1: Kiểm soát truy cập",
+        due_at=now_utc + timedelta(days=7),
     )
     ensure_sample_attempt(quiz1, learner1.id)
 

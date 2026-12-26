@@ -7,6 +7,7 @@ const FRIENDLY_HINTS = {
   NETWORK_ERROR: 'Vui lòng kiểm tra kết nối mạng và thử lại sau giây lát.',
   TIMEOUT: 'Máy chủ phản hồi chậm. Vui lòng thử lại sau.',
   TIME_EXPIRED: 'Thời gian làm bài đã hết theo đồng hồ hệ thống.',
+  QUIZ_CLOSED: 'Bài kiểm tra này đã đóng vì quá hạn nộp.',
   ALREADY_SUBMITTED: 'Bài làm này đã được nộp trước đó.',
 };
 
