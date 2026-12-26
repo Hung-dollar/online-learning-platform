@@ -10,7 +10,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../../features/auth/context/authContext';
 import { resetMockStore } from '../../mocks/mockStore';
-import { getApiModeInfo, IS_ANY_MOCK } from '../config/env';
+import { IS_ANY_MOCK } from '../config/env';
 import { Badge } from '../ui/Badge';
 import { useToast } from '../ui/toastContext';
 import { getRoleBadgeVariant, getRoleLabel } from '../utils/formatters';
@@ -19,7 +19,6 @@ export function AppLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
-  const apiMode = getApiModeInfo();
 
   const handleLogout = async () => {
     await logout();
@@ -98,9 +97,8 @@ export function AppLayout() {
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="hidden items-center gap-2 sm:flex" title={apiMode.description}>
-              <Badge variant={apiMode.tone}>{apiMode.label}</Badge>
-              {IS_ANY_MOCK ? (
+            {IS_ANY_MOCK ? (
+              <div className="hidden items-center gap-2 sm:flex">
                 <button
                   type="button"
                   onClick={handleResetMock}
@@ -110,8 +108,8 @@ export function AppLayout() {
                   <RotateCcw className="h-3.5 w-3.5" />
                   Reset Mock
                 </button>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
 
             {user ? (
               <div className="flex items-center gap-3 border-l border-slate-300 pl-3">
