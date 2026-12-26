@@ -1,8 +1,122 @@
-import { CheckCircle2, Circle, ExternalLink, FileText, PlayCircle } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Circle,
+  Clock,
+  ExternalLink,
+  FileText,
+  PlayCircle,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 import { Badge } from '../../../shared/ui/Badge';
 import { MarkdownContent } from '../../../shared/ui/MarkdownContent';
+import { useToast } from '../../../shared/ui/toastContext';
 import { getYouTubeEmbedUrl, isDirectVideoUrl } from '../../../shared/utils/formatters';
+
+const MIN_STUDY_SECONDS = 5 * 60;
+
+function formatDuration(totalSeconds) {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function LectureCompletionControls({ lecture, togglingComplete, onToggleComplete }) {
+  const toast = useToast();
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [warningVisible, setWarningVisible] = useState(false);
+
+  useEffect(() => {
+    if (lecture.is_completed) return undefined;
+
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      setElapsedSeconds((prev) => (prev < MIN_STUDY_SECONDS ? prev + 1 : prev));
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [lecture.is_completed]);
+
+  const remainingSeconds = Math.max(0, MIN_STUDY_SECONDS - elapsedSeconds);
+  const canCompleteNow = lecture.is_completed || remainingSeconds === 0;
+
+  const handleClick = () => {
+    if (lecture.is_completed) {
+      onToggleComplete(lecture);
+      return;
+    }
+    if (remainingSeconds > 0) {
+      setWarningVisible(true);
+      toast.warning(
+        `Bạn cần ở lại học bài giảng ít nhất 5 phút trước khi hoàn thành (còn lại ${formatDuration(remainingSeconds)}).`,
+      );
+      return;
+    }
+    setWarningVisible(false);
+    onToggleComplete(lecture);
+  };
+
+  return (
+    <div className="mt-6 space-y-3 border-t border-slate-200 pt-4">
+      {warningVisible && !canCompleteNow ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+          <p>
+            Bạn cần ở lại học bài giảng ít nhất <strong>5 phút</strong> trước khi đánh dấu hoàn
+            thành (còn lại <strong className="font-mono">{formatDuration(remainingSeconds)}</strong>).
+          </p>
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {!lecture.is_completed ? (
+          <span
+            className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+              canCompleteNow ? 'text-emerald-700' : 'text-slate-600'
+            }`}
+          >
+            <Clock className="h-3.5 w-3.5" />
+            {canCompleteNow
+              ? 'Đã đủ thời gian học (05:00) — bạn có thể hoàn thành bài giảng'
+              : `Thời gian học: ${formatDuration(elapsedSeconds)} / 05:00`}
+          </span>
+        ) : (
+          <span />
+        )}
+
+        <button
+          type="button"
+          disabled={togglingComplete}
+          onClick={handleClick}
+          className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors disabled:opacity-60 ${
+            lecture.is_completed
+              ? 'border border-emerald-400 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+              : canCompleteNow
+                ? 'bg-blue-700 text-white hover:bg-blue-800'
+                : 'border border-slate-300 bg-slate-100 text-slate-700 hover:border-amber-400 hover:bg-amber-50 hover:text-amber-900'
+          }`}
+        >
+          {lecture.is_completed ? (
+            <>
+              <CheckCircle2 className="h-4 w-4" />
+              {togglingComplete ? 'Đang cập nhật...' : 'Đã hoàn thành (bỏ đánh dấu)'}
+            </>
+          ) : (
+            <>
+              <Circle className="h-4 w-4" />
+              {togglingComplete ? 'Đang lưu...' : 'Đánh dấu đã hoàn thành'}
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export function LectureViewer({
   lecture,
@@ -84,30 +198,12 @@ export function LectureViewer({
       )}
 
       {canToggleComplete && onToggleComplete ? (
-        <div className="mt-6 flex justify-end border-t border-slate-200 pt-4">
-          <button
-            type="button"
-            disabled={togglingComplete}
-            onClick={() => onToggleComplete(lecture)}
-            className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors disabled:opacity-60 ${
-              lecture.is_completed
-                ? 'border border-emerald-400 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                : 'bg-blue-700 text-white hover:bg-blue-800'
-            }`}
-          >
-            {lecture.is_completed ? (
-              <>
-                <CheckCircle2 className="h-4 w-4" />
-                {togglingComplete ? 'Đang cập nhật...' : 'Đã hoàn thành (bỏ đánh dấu)'}
-              </>
-            ) : (
-              <>
-                <Circle className="h-4 w-4" />
-                {togglingComplete ? 'Đang lưu...' : 'Đánh dấu đã hoàn thành'}
-              </>
-            )}
-          </button>
-        </div>
+        <LectureCompletionControls
+          key={lecture.id}
+          lecture={lecture}
+          togglingComplete={togglingComplete}
+          onToggleComplete={onToggleComplete}
+        />
       ) : null}
     </article>
   );
