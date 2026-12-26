@@ -18,9 +18,17 @@ import { lectureService } from '../services/lectureService';
 
 const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
-function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex }) {
+function LectureFormBody({
+  onClose,
+  onSubmit,
+  initialLecture,
+  defaultOrderIndex,
+  existingChapters,
+  defaultChapter,
+}) {
   const isEditing = Boolean(initialLecture);
   const [title, setTitle] = useState(initialLecture?.title || '');
+  const [chapter, setChapter] = useState(initialLecture?.chapter || defaultChapter || '');
   const [contentType, setContentType] = useState(initialLecture?.content_type || 'article');
   const [contentUrl, setContentUrl] = useState(initialLecture?.content_url || '');
   const [body, setBody] = useState(initialLecture?.body || '');
@@ -168,6 +176,7 @@ function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex 
     try {
       await onSubmit({
         title: title.trim(),
+        chapter: chapter.trim(),
         content_type: contentType,
         content_url: contentType === 'video' ? contentUrl.trim() : '',
         body: body.trim(),
@@ -199,6 +208,32 @@ function LectureFormBody({ onClose, onSubmit, initialLecture, defaultOrderIndex 
             placeholder="Ví dụ: Bài 4: Tối ưu truy vấn SQL"
             className="w-full rounded-md border border-slate-300 px-3.5 py-2.5 text-sm text-slate-950 placeholder:text-slate-400 outline-none transition-colors focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
           />
+        </div>
+
+        <div>
+          <label htmlFor="lecChapter" className="mb-1.5 block text-sm font-medium text-slate-800">
+            Chương / Phần học
+          </label>
+          <input
+            id="lecChapter"
+            type="text"
+            list="chapterSuggestions"
+            maxLength={255}
+            value={chapter}
+            onChange={(e) => setChapter(e.target.value)}
+            placeholder="Ví dụ: Chương 1: Tổng quan kiến trúc Web"
+            className="w-full rounded-md border border-slate-300 px-3.5 py-2.5 text-sm text-slate-950 placeholder:text-slate-400 outline-none transition-colors focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
+          />
+          {existingChapters.length > 0 ? (
+            <datalist id="chapterSuggestions">
+              {existingChapters.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+          ) : null}
+          <p className="mt-1 text-xs text-slate-500">
+            Chọn chương đã có hoặc nhập tên chương mới để tự động nhóm bài giảng.
+          </p>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -452,6 +487,8 @@ export function LectureFormModal({
   onSubmit,
   initialLecture = null,
   defaultOrderIndex = 1,
+  existingChapters = [],
+  defaultChapter = '',
 }) {
   return (
     <Modal
@@ -462,11 +499,13 @@ export function LectureFormModal({
     >
       {isOpen ? (
         <LectureFormBody
-          key={initialLecture?.id ?? 'new'}
+          key={`${initialLecture?.id ?? 'new'}_${defaultChapter}`}
           onClose={onClose}
           onSubmit={onSubmit}
           initialLecture={initialLecture}
           defaultOrderIndex={defaultOrderIndex}
+          existingChapters={existingChapters}
+          defaultChapter={defaultChapter}
         />
       ) : null}
     </Modal>

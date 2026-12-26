@@ -18,6 +18,7 @@ class Lecture(db.Model):
         index=True,
     )
     title = db.Column(db.String(255), nullable=False)
+    chapter = db.Column(db.String(255), nullable=False, default="", server_default="")
     content_type = db.Column(db.String(20), nullable=False, default="article")
     content_url = db.Column(db.String(1024), nullable=False, default="")
     body = db.Column(db.Text, nullable=False, default="")
@@ -29,6 +30,7 @@ class Lecture(db.Model):
             "id": self.id,
             "course_id": self.course_id,
             "title": self.title,
+            "chapter": self.chapter or "",
             "content_type": self.content_type,
             "content_url": self.content_url if include_content else "",
             "body": self.body if include_content else "",

@@ -499,11 +499,13 @@ with app.app_context():
         json={"title": "Order Test Course", "description": "Testing order", "teacher_ids": [t1_id]},
         headers={"X-CSRF-Token": admin_csrf},
     ).get_json()["course"]["id"]
-    ol1 = t1_c.post(
+    ol1_resp = t1_c.post(
         f"/api/courses/{c_ord}/lectures",
-        json={"title": "L1", "content_type": "article", "body": "one"},
+        json={"title": "L1", "chapter": "Chương 1: Khởi đầu", "content_type": "article", "body": "one"},
         headers={"X-CSRF-Token": t1_csrf},
-    ).get_json()["lecture"]["id"]
+    ).get_json()["lecture"]
+    ol1 = ol1_resp["id"]
+    check("Create lecture saves chapter", ol1_resp.get("chapter") == "Chương 1: Khởi đầu")
     ol2 = t1_c.post(
         f"/api/courses/{c_ord}/lectures",
         json={"title": "L2", "content_type": "article", "body": "two"},
@@ -602,13 +604,23 @@ with app.app_context():
     r_trav = l1_c.get("/api/uploads/images/..%2F..%2Frun.py")
     check("Reject path traversal filename -> 404", r_trav.status_code == 404)
 
+    r_upd_ch = t1_c.put(
+        f"/api/lectures/{ol1}",
+        json={"chapter": "Chương 1: Mở đầu"},
+        headers={"X-CSRF-Token": t1_csrf},
+    )
+    check(
+        "Update lecture chapter persists -> 200",
+        r_upd_ch.status_code == 200 and r_upd_ch.get_json()["lecture"]["chapter"] == "Chương 1: Mở đầu",
+    )
+
     # ---- [8] Alembic Linear Head Check ---------------------------------------
     print("\n[8] Alembic migration graph check")
     mig_dir = os.path.join(os.path.dirname(__file__), "..", "migrations")
     sd = ScriptDirectory(mig_dir)
     check(
-        "Single head is '006_quiz_timer_and_moderation'",
-        sd.get_heads() == ["006_quiz_timer_and_moderation"],
+        "Single head is '007_lecture_chapters'",
+        sd.get_heads() == ["007_lecture_chapters"],
     )
 
     _test_upload_dir.cleanup()

@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  ArrowRight,
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
@@ -86,6 +87,10 @@ export function CourseDetailPage() {
   const handleSelectTab = (tabId) => {
     setSearchParams({ tab: tabId });
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSelectLecture = (lectureId) => {
+    setSearchParams({ tab: 'lectures', lecture: String(lectureId) });
   };
 
   const handleEnroll = async () => {
@@ -227,13 +232,24 @@ export function CourseDetailPage() {
               ) : null}
             </div>
           ) : user?.role === 'learner' && isEnrolled ? (
-            <button
-              type="button"
-              onClick={() => setLeaveOpen(true)}
-              className="shrink-0 rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
-            >
-              Rời khóa học
-            </button>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {course.progress?.next_lecture_id ? (
+                <button
+                  type="button"
+                  onClick={() => handleSelectLecture(course.progress.next_lecture_id)}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-blue-700 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-blue-800"
+                >
+                  Học tiếp <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setLeaveOpen(true)}
+                className="rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+              >
+                Rời khóa học
+              </button>
+            </div>
           ) : null}
         </div>
 
@@ -288,6 +304,7 @@ export function CourseDetailPage() {
                 isEnrolled={isEnrolled}
                 userRole={user?.role}
                 initialLectureId={initialLectureId}
+                onSelectLecture={handleSelectLecture}
                 onLecturesChanged={loadCourseDetail}
                 onEnrollRequest={handleEnroll}
               />

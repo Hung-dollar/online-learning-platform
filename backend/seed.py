@@ -73,13 +73,18 @@ def ensure_lecture(
     content_url: str,
     body: str,
     order_index: int,
+    chapter: str = "",
 ) -> Lecture:
     lecture = Lecture.query.filter_by(course_id=course_id, title=title).first()
     if lecture:
+        if not lecture.chapter and chapter:
+            lecture.chapter = chapter
+            db.session.flush()
         return lecture
     lecture = Lecture(
         course_id=course_id,
         title=title,
+        chapter=chapter,
         content_type=content_type,
         content_url=content_url,
         body=body,
@@ -234,6 +239,7 @@ def seed_database() -> None:
         "https://www.youtube.com/watch?v=lsMQRaeKNDk",
         "Video giới thiệu nguyên lý thiết kế REST API chuẩn mực: Resource naming, HTTP Methods, Status Codes và định dạng JSON phản hồi lỗi thống nhất.",
         1,
+        chapter="Chương 1: Kiến trúc Web & REST API",
     )
     ensure_lecture(
         course1.id,
@@ -249,6 +255,7 @@ def seed_database() -> None:
             "Giúp ngăn chặn tấn công Session Fixation ngay khi người dùng vừa xác thực thành công."
         ),
         2,
+        chapter="Chương 2: Bảo mật & Giao diện React",
     )
     ensure_lecture(
         course1.id,
@@ -260,6 +267,7 @@ def seed_database() -> None:
             "Mỗi feature tự quản lý components, pages và services riêng, giao tiếp thông qua Data Contracts đã thống nhất."
         ),
         3,
+        chapter="Chương 2: Bảo mật & Giao diện React",
     )
     ensure_lecture(
         course2.id,
@@ -268,6 +276,7 @@ def seed_database() -> None:
         "",
         "Hướng dẫn tách bảng quan hệ, đặt khóa ngoại ON DELETE CASCADE và tạo index cho các cột thường xuyên lọc như course_id và user_id.",
         1,
+        chapter="Chương 1: Thiết kế lược đồ quan hệ",
     )
     ensure_lecture(
         course3.id,
@@ -276,6 +285,7 @@ def seed_database() -> None:
         "",
         "Không chỉ kiểm tra vai trò Teacher ở endpoint, Backend bắt buộc kiểm tra giảng viên có nằm trong bảng course_teachers của khóa học mục tiêu hay không (@require_course_scope).",
         1,
+        chapter="Chương 1: Kiểm soát truy cập",
     )
 
     # 6. Quizzes & sample attempt

@@ -56,6 +56,17 @@ def _validate_title(raw_title):
     return title, None
 
 
+def _validate_chapter(raw_chapter):
+    if raw_chapter is None:
+        return "", None
+    if not isinstance(raw_chapter, str):
+        return None, "Tên chương phải là chuỗi văn bản"
+    chapter = raw_chapter.strip()
+    if len(chapter) > 255:
+        return None, "Tên chương không được vượt quá 255 ký tự"
+    return chapter, None
+
+
 def _validate_content_type(content_type):
     if (
         not isinstance(content_type, str)
@@ -162,6 +173,10 @@ def create_lecture(course_id: int, data: dict):
     if err:
         return None, "BAD_REQUEST", err, 400
 
+    chapter, err = _validate_chapter(data.get("chapter", ""))
+    if err:
+        return None, "BAD_REQUEST", err, 400
+
     content_type, err = _validate_content_type(data.get("content_type", "article"))
     if err:
         return None, "BAD_REQUEST", err, 400
@@ -189,6 +204,7 @@ def create_lecture(course_id: int, data: dict):
     lecture = Lecture(
         course_id=course_id,
         title=title,
+        chapter=chapter,
         content_type=content_type,
         content_url=content_url,
         body=body,
@@ -218,6 +234,12 @@ def update_lecture(lecture_id: int, data: dict, user):
     title = lecture.title
     if "title" in data:
         title, err = _validate_title(data.get("title"))
+        if err:
+            return None, "BAD_REQUEST", err, 400
+
+    chapter = lecture.chapter or ""
+    if "chapter" in data:
+        chapter, err = _validate_chapter(data.get("chapter"))
         if err:
             return None, "BAD_REQUEST", err, 400
 
@@ -251,6 +273,7 @@ def update_lecture(lecture_id: int, data: dict, user):
         reorder = True
 
     lecture.title = title
+    lecture.chapter = chapter
     lecture.content_type = content_type
     lecture.content_url = content_url
     lecture.body = body
