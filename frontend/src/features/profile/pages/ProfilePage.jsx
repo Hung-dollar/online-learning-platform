@@ -33,13 +33,6 @@ function StatBox({ icon: Icon, label, value }) {
         <p className="text-xs font-medium text-slate-600">{label}</p>
         <p className="text-xl font-semibold text-slate-950">{value}</p>
       </div>
-
-      <QuizAttemptReviewModal
-        isOpen={reviewOpen}
-        onClose={() => setReviewOpen(false)}
-        loading={loadingReview}
-        reviewData={reviewData}
-      />
     </div>
   );
 }
