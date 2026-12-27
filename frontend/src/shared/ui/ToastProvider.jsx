@@ -36,7 +36,10 @@ export function ToastProvider({ children }) {
   const showToast = useCallback(
     (message, variant = 'info', durationMs = 3800) => {
       const id = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      setToasts((prev) => [...prev, { id, message, variant }]);
+      setToasts((prev) => [
+        ...prev.filter((item) => item.message !== message).slice(-2),
+        { id, message, variant },
+      ]);
       if (durationMs > 0) {
         setTimeout(() => {
           removeToast(id);

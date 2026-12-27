@@ -9,6 +9,7 @@ import { LoginPage } from './features/auth/pages/LoginPage';
 import { RegisterPage } from './features/auth/pages/RegisterPage';
 import { CourseDetailPage } from './features/courses/pages/CourseDetailPage';
 import { CoursesPage } from './features/courses/pages/CoursesPage';
+import { ProfilePage } from './features/profile/pages/ProfilePage';
 import { QuizTakePage } from './features/quizzes/pages/QuizTakePage';
 import { AppLayout } from './shared/layout/AppLayout';
 import { ForbiddenPage } from './shared/pages/ForbiddenPage';
@@ -42,6 +43,7 @@ export default function App() {
                 <Route path="/courses" element={<CoursesPage />} />
                 <Route path="/courses/:courseId" element={<CourseDetailPage />} />
                 <Route path="/courses/:courseId/quizzes/:quizId" element={<QuizTakePage />} />
+                <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/403" element={<ForbiddenPage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Route>

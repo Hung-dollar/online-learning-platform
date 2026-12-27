@@ -50,4 +50,20 @@ export const authService = {
     setCsrfToken(data.csrf_token);
     return data;
   },
+
+  async updateProfile({ full_name }) {
+    const { data } = await httpClient.patch('/auth/me', { full_name });
+    return data;
+  },
+
+  async changePassword({ current_password, new_password }) {
+    const { data } = await httpClient.post('/auth/change-password', {
+      current_password,
+      new_password,
+    });
+    if (data?.csrf_token) {
+      setCsrfToken(data.csrf_token);
+    }
+    return data;
+  },
 };

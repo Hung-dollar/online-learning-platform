@@ -34,4 +34,56 @@ export const lectureService = {
     const { data } = await httpClient.delete(`/lectures/${lectureId}`);
     return data;
   },
+
+  async heartbeatLecture(lectureId, elapsedDelta = 0) {
+    const { data } = await httpClient.post(`/lectures/${lectureId}/heartbeat`, {
+      elapsed_delta: elapsedDelta,
+    });
+    return data;
+  },
+
+  async completeLecture(lectureId) {
+    const { data } = await httpClient.post(`/lectures/${lectureId}/complete`, {});
+    return data;
+  },
+
+  async uncompleteLecture(lectureId) {
+    const { data } = await httpClient.delete(`/lectures/${lectureId}/complete`);
+    return data;
+  },
+
+  async uploadImage(file) {
+    const formData = new FormData();
+    formData.append('file', file);
+    const { data } = await httpClient.post('/uploads/images', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return data;
+  },
+
+  async reorderChapters(courseId, chapters) {
+    const { data } = await httpClient.put(`/courses/${courseId}/chapters/reorder`, {
+      chapters,
+    });
+    return { lectures: data.lectures || [] };
+  },
+
+  async uploadMaterialPdf(file) {
+    const formData = new FormData();
+    formData.append('file', file);
+    const { data } = await httpClient.post('/uploads/materials', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return data;
+  },
+
+  async createMaterial(courseId, payload) {
+    const { data } = await httpClient.post(`/courses/${courseId}/materials`, payload);
+    return { material: data.material || data };
+  },
+
+  async deleteMaterial(materialId) {
+    const { data } = await httpClient.delete(`/materials/${materialId}`);
+    return data;
+  },
 };

@@ -34,4 +34,24 @@ export const quizService = {
     const { data } = await httpClient.get(`/quizzes/${quizId}/results`);
     return { results: data.results || [] };
   },
+
+  async updateQuiz(quizId, payload) {
+    const { data } = await httpClient.put(`/quizzes/${quizId}`, payload);
+    return { quiz: data.quiz || data };
+  },
+
+  async deleteQuiz(quizId) {
+    const { data } = await httpClient.delete(`/quizzes/${quizId}`);
+    return data;
+  },
+
+  async startQuizAttempt(quizId) {
+    const { data } = await httpClient.post(`/quizzes/${quizId}/start`, {});
+    return data;
+  },
+
+  async getAttemptDetail(quizId, attemptId) {
+    const { data } = await httpClient.get(`/quizzes/${quizId}/attempts/${attemptId}`);
+    return data.attempt || data;
+  },
 };

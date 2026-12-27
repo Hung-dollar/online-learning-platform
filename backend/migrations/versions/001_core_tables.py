@@ -35,7 +35,7 @@ def upgrade():
             "created_at",
             sa.DateTime(),
             nullable=False,
-            server_default=sa.text("now()"),
+            server_default=sa.func.now(),
         ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("email"),
@@ -53,7 +53,7 @@ def upgrade():
             "created_at",
             sa.DateTime(),
             nullable=False,
-            server_default=sa.text("now()"),
+            server_default=sa.func.now(),
         ),
         sa.ForeignKeyConstraint(
             ["created_by"], ["users.id"], ondelete="CASCADE"
@@ -87,7 +87,7 @@ def upgrade():
             "enrolled_at",
             sa.DateTime(),
             nullable=False,
-            server_default=sa.text("now()"),
+            server_default=sa.func.now(),
         ),
         sa.ForeignKeyConstraint(
             ["course_id"], ["courses.id"], ondelete="CASCADE"
@@ -111,7 +111,7 @@ def upgrade():
             "created_at",
             sa.DateTime(),
             nullable=False,
-            server_default=sa.text("now()"),
+            server_default=sa.func.now(),
         ),
         sa.ForeignKeyConstraint(
             ["actor_id"], ["users.id"], ondelete="CASCADE"

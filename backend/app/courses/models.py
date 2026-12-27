@@ -46,6 +46,18 @@ class Course(db.Model):
         cascade="all, delete-orphan",
         lazy="dynamic",
     )
+    materials = db.relationship(
+        "CourseMaterial",
+        backref="course",
+        cascade="all, delete-orphan",
+        lazy="dynamic",
+    )
+    enrollment_requests = db.relationship(
+        "EnrollmentRequest",
+        backref="course",
+        cascade="all, delete-orphan",
+        lazy="dynamic",
+    )
 
     def to_dict(self):
         return {

@@ -38,4 +38,9 @@ def serialize_post(post):
 
 
 def serialize_topic(topic, reply_count):
-    return {**serialize_post(topic), "title": topic.title, "reply_count": reply_count}
+    return {
+        **serialize_post(topic),
+        "title": topic.title,
+        "reply_count": reply_count,
+        "is_pinned": bool(getattr(topic, "is_pinned", False)),
+    }

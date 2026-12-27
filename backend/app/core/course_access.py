@@ -22,7 +22,7 @@ def course_member(view, *, topic_model=None):
         return view(course_id=course_id, **kwargs)
 
     @login_required
-    @require_role("teacher", "learner")
+    @require_role("admin", "teacher", "learner")
     @wraps(view)
     def resolve(**kwargs):
         if topic_model is not None:

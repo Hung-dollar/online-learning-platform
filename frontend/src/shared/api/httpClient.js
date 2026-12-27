@@ -33,7 +33,11 @@ export function normalizeApiError(error) {
     return new ApiError({
       status: response.status,
       code: `HTTP_${response.status}`,
-      message: response.data?.message || `Lỗi máy chủ (${response.status})`,
+      message:
+        response.data?.message ||
+        (response.status >= 500
+          ? 'Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau.'
+          : 'Yêu cầu không hợp lệ. Vui lòng kiểm tra lại thông tin.'),
       details: {},
     });
   }
@@ -51,7 +55,7 @@ export function normalizeApiError(error) {
     status: 0,
     code: 'NETWORK_ERROR',
     message:
-      'Không thể kết nối tới máy chủ Backend. Kiểm tra Docker/Flask hoặc bật VITE_USE_MOCK=true.',
+      'Không thể kết nối tới máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.',
     details: {},
   });
 }

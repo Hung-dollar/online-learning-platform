@@ -14,7 +14,7 @@ export function AdminCourseForm({ users, usersUnsupported, onCourseCreated }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
-  const teachers = users.filter((u) => u.role === 'teacher');
+  const teachers = users.filter((u) => u.role === 'teacher' && !u.is_banned);
 
   const toggleTeacher = (id) => {
     setSelectedTeacherIds((prev) =>
