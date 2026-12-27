@@ -4,8 +4,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "003"
-# TV2 has no revision in this checkout. Rebase onto its actual ID before merging.
-down_revision = "001_core_tables"
+down_revision = "002_learning_tables"
 branch_labels = None
 depends_on = None
 

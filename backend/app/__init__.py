@@ -24,7 +24,19 @@ def create_app():
     app = Flask(__name__)
 
     # ---- Cấu hình cơ bản từ .env -------------------------------------------
-    app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-secret-key")
+    secret_key = (os.getenv("SECRET_KEY") or "").strip()
+    if (os.getenv("FLASK_ENV") or "development").lower() == "production":
+        placeholders = {
+            "",
+            "dev-secret-key",
+            "thay-doi-chuoi-bi-mat-nay-khi-chay-that",
+            "your_super_secret_flask_key_here",
+        }
+        if secret_key in placeholders or len(secret_key) < 24:
+            raise RuntimeError(
+                "SECRET_KEY phải được đặt bằng giá trị bí mật mạnh (>= 24 ký tự) khi chạy production"
+            )
+    app.config["SECRET_KEY"] = secret_key or "dev-secret-key"
     app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL")
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
     app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
